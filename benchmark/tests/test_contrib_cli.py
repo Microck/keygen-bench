@@ -172,6 +172,22 @@ class ContributionCLITests(unittest.TestCase):
         self.assertEqual(values["bridge_binary"], str(Path(sys.executable).resolve()))
         self.assertIn("no account tokens are extracted", result.stderr)
 
+    def test_devin_configuration_requires_authorized_bridge_binary(self):
+        arguments = self.configure_arguments(provider="devin", model="devin/swe-2-1", api="chat",
+                     **{"base-url": "http://127.0.0.1:8417/v1", "tier-source": "https://cognitionai.mintlify.app/desktop/models",
+                        "generation": '{"max_completion_tokens":64000,"reasoning_effort":"max"}',
+                        "reasoning-tier": "max"})
+        result = self.command(*arguments)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("bridge-binary", result.stderr)
+        self.assertFalse(self.config.exists())
+        result = self.command(*arguments, "--bridge-binary", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        saved = json.loads(self.config.read_text())
+        self.assertEqual((saved["provider"], saved["model"], saved["api"]),
+                         ("devin", "devin/swe-2-1", "chat"))
+        self.assertEqual(saved["bridge_binary"], str(Path(sys.executable).resolve()))
+
     def test_xai_oauth_configuration_uses_responses_and_requires_omp_bridge(self):
         arguments = self.configure_arguments(provider="xai_oauth", model="grok-4.5",
                      **{"base-url": "http://127.0.0.1:54321/v1", "tier-source": "https://docs.x.ai/docs/models/grok-4.5",
