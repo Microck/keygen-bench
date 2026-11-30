@@ -326,6 +326,39 @@ class ContribTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validator.validate(self.bundle)
 
+    def test_devin_provenance_without_private_endpoint(self):
+        manifest = json.loads((self.bundle / 'manifest.json').read_text())
+        environment = manifest['environment']
+        model = environment['model']
+        generation = {'max_completion_tokens': 64000, 'reasoning_effort': 'max'}
+        model.update(provider='devin', api='chat', base_url='http://127.0.0.1:8417/v1',
+                     generation=generation)
+        model['tier'] = {'level': 'max', 'reasoning': {'reasoning_effort': 'max'},
+                         'spec_sha256': validator.campaign.digest(
+                             {'source': environment['tier_source'], 'level': 'max',
+                              'generation': generation})}
+        published = validator.public_model(model, 'b' * 64)
+        self.assertNotIn('base_url', published)
+        self.assertEqual(published['bridge'], {'transport': 'loopback-http', 'binary_sha256': 'b' * 64})
+        environment['model'] = published
+        for attempt in validator.ATTEMPTS:
+            directory = self.bundle / attempt
+            validator.write_json(directory / 'environment.json', environment)
+            status = json.loads((directory / 'status.json').read_text())
+            status['model'] = published
+            validator.write_json(directory / 'status.json', status)
+            if status['eligible']:
+                (directory / 'transport.jsonl').write_text(json.dumps(
+                    {'event': 'request', 'settings': {'reasoning_effort': 'max'}}) + '\n')
+        validator.seal(self.bundle, manifest)
+        accepted = validator.validate(self.bundle)['environment']['model']
+        self.assertEqual(accepted['provider'], 'devin')
+        self.assertNotIn('base_url', accepted)
+        environment['model']['bridge']['binary_sha256'] = 'not-a-digest'
+        validator.seal(self.bundle, manifest)
+        with self.assertRaises(ValueError):
+            validator.validate(self.bundle)
+
     def test_controller_configuration_is_rejected(self):
         self.mutate_json('attempt-1/trajectory.json', lambda t: t.update(config={'controller': 'private'}))
         with self.assertRaisesRegex(ValueError, 'controller configuration'):
