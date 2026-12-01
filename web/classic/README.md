@@ -134,6 +134,8 @@ reading `other/`, so the builder does not claim to reproduce those histories.
 The spend ledger retains reviewed historical totals independently of this
 ranked-only export.
 
+SWE-2.1 uses Cognition’s standard Devin list rates for a comparable estimate. The contributor used a subscription bridge, so the estimate is not a provider bill and may differ from promotional or account-specific charges.
+
 The Fable 5.2 campaign used Claude subscription OAuth through CLIProxyAPI 8.0.62 with a temporary Claude Code version-header override (2.1.293). Captured controller-to-bridge settings and model identity do not establish the exact prompt or settings received upstream. Historical OAuth runs also lack complete upstream prompt evidence, so differences in bridge-added instructions cannot be ruled out; this is not proof that they differed.
 
 The metadata catalog can provide a display name without changing a retained model identity or public route.
