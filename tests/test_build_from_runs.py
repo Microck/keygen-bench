@@ -578,9 +578,10 @@ class RunsBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "canonical WAV mismatch"):
             self.build(no_media=True)
 
-    def test_reviewed_withheld_model_is_not_read(self):
+    def test_withheld_model_is_not_read_even_with_ranked_approval(self):
         self.dump(self.runs / "withheld/attempt-1/ATTEMPT.json", {"malformed": True})
-        self.dump(self.site / "publication-policy.json", {"excluded_models": {"withheld": "reviewed exclusion"}, "ranked_community_bundles": {}})
+        self.dump(self.site / "publication-policy.json", {
+            "excluded_models": {"withheld": "reviewed exclusion"}, "ranked_community_bundles": {"withheld": "a" * 64}})
         data = self.build(no_media=True)
         self.assertEqual(data["eligible_attempts"], 2)
         self.assertEqual(data["excluded_models"][0]["model_key"], "withheld")

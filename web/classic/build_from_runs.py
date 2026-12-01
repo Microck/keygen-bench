@@ -330,7 +330,7 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
     slots_by_set = {name: slots for name, _, slots in sets}
     approved_sets = {}
     for model, bundle_hash in ranked_community.items():
-        if models and model not in models:
+        if model in exclusions or (models and model not in models):
             continue
         bundle = bundles.get(bundle_hash)
         set_id = f"{model}/community/{bundle.name}" if bundle else None
