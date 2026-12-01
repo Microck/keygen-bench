@@ -401,7 +401,7 @@ class RunsBuilderTests(unittest.TestCase):
             "source_url": "https://openai.com/pricing"} for model in sorted(models)]})
         self.dump(self.site / "spend.json", {"total_usd": 0})
         self.dump(self.site / "published-identities.json", self.identities)
-        self.dump(self.site / "publication-policy.json", {"excluded_models": {}})
+        self.dump(self.site / "publication-policy.json", {"excluded_models": {}, "ranked_community_bundles": {}})
 
     def build(self, out="publication", **kwargs):
         return builder.build_from_runs(self.runs, self.root / out, self.scores,
@@ -421,7 +421,9 @@ class RunsBuilderTests(unittest.TestCase):
                 "policies": {"attempt_selection": frozen["attempt_selection"]}}}
         bundle_sha256 = sha256(bundle / "manifest.json")
         publication = {"kind": "community-submitted", "bundle_sha256": bundle_sha256,
-                       "note": "Community-submitted; maintainer re-scored. Not comparatively ranked."}
+                       "note": "Community-submitted; maintainer re-scored.",
+                       "source_url": "https://github.com/example/keygen-bench/pull/1",
+                       "trusted_agent_image": "sha256:" + "a" * 64, "raw_profile_sha256": "b" * 64}
         for ordinal in range(1, 4):
             source, directory = bundle / f"attempt-{ordinal}", self.runs / model_dir / "community" / name / f"attempt-{ordinal}"
             status = json.loads((source / "status.json").read_text())
@@ -576,9 +578,10 @@ class RunsBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "canonical WAV mismatch"):
             self.build(no_media=True)
 
-    def test_reviewed_withheld_model_is_not_read(self):
+    def test_withheld_model_is_not_read_even_with_ranked_approval(self):
         self.dump(self.runs / "withheld/attempt-1/ATTEMPT.json", {"malformed": True})
-        self.dump(self.site / "publication-policy.json", {"excluded_models": {"withheld": "reviewed exclusion"}})
+        self.dump(self.site / "publication-policy.json", {
+            "excluded_models": {"withheld": "reviewed exclusion"}, "ranked_community_bundles": {"withheld": "a" * 64}})
         data = self.build(no_media=True)
         self.assertEqual(data["eligible_attempts"], 2)
         self.assertEqual(data["excluded_models"][0]["model_key"], "withheld")
@@ -644,6 +647,24 @@ class RunsBuilderTests(unittest.TestCase):
         self.assertEqual({group["model_key"] for group in data["repetition_groups"]},
                          {"test-model", "synthetic-fixture-community-2026-01-02-fixture"})
         self.assertEqual(data["ranked_results"], 1)
+
+    def test_approved_community_set_enters_rankings_with_original_ordinals(self):
+        bundle = self.make_community("synthetic-fixture")
+        self.dump(self.site / "publication-policy.json", {"excluded_models": {},
+            "ranked_community_bundles": {"synthetic-fixture": sha256(bundle / "manifest.json")}})
+        data = self.build(no_media=True)
+        group = next(group for group in data["repetition_groups"] if group["model_key"] == "synthetic-fixture")
+        self.assertEqual(group["cohort_key"], "highest-declared-tier/prompt-v2")
+        self.assertEqual([attempt["eligible"] for attempt in group["attempts"]], [True, True, False])
+        self.assertEqual(data["ranked_results"], 2)
+        runs = [run for run in data["runs"] if run["model_key"] == "synthetic-fixture"]
+        self.assertEqual(len(runs), 2)
+        self.assertFalse(any(run["exhibition"] for run in runs))
+        self.assertEqual({run["provenance"]["bundle_sha256"] for run in runs}, {sha256(bundle / "manifest.json")})
+        self.assertEqual({run["provenance"]["contributor"] for run in runs}, {"fixture"})
+        (self.runs / "synthetic-fixture/community/2026-01-02-fixture/attempt-3").rename(self.root / "held-attempt")
+        with self.assertRaisesRegex(ValueError, "requires one complete reviewed set"):
+            self.build("missing-slot", no_media=True)
 
     def test_community_receipts_only_publish_from_their_submission_directory(self):
         self.make_community("synthetic-fixture")

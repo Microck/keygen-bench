@@ -141,7 +141,8 @@ def load_attempt(directory: Path, report_root: Path, bundles: dict | None = None
         if (config["prompts"] != frozen["prompt"] or config["limits"] != frozen["limits"]
                 or config["native"] != frozen["native"] or config["models"] != [manifest["environment"]["model"]]
                 or config["image"] != manifest["environment"]["images"]["agent"]
-                or config["visualizer_image"] != manifest["environment"]["images"]["visualizer"]):
+                or config["visualizer_image"] != manifest["environment"]["images"]["visualizer"]
+                or config.get("policies", {}).get("attempt_selection") != frozen["attempt_selection"]):
             raise ValueError(f"{directory}: reviewed contract mismatch")
         source = bundle / directory.name
         submitted = read_json(source / "status.json")
@@ -153,7 +154,7 @@ def load_attempt(directory: Path, report_root: Path, bundles: dict | None = None
                                    ("transport.jsonl", "transport.jsonl")):
             if (source / original).is_file() and sha256(checked_path(directory, retained)) != sha256(source / original):
                 raise ValueError(f"{directory}: reviewed submission checksum mismatch: {retained}")
-        row["publication"] = publication
+        row["publication"] = {**publication, "contributor": manifest["environment"]["handle"]}
         row["cohort"] = {"key": "community/" + publication["bundle_sha256"],
                          "condition": "community-submitted", "prompt_version": config["prompts"]["version"],
                          "label": "Community-submitted, maintainer re-scored; not comparatively ranked"}
@@ -280,7 +281,9 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
     metadata = read_json(site / "model-metadata.json")
     prices = {entry["id"]: entry for entry in read_json(site / "prices.json")["models"]}
     identities = read_json(site / "published-identities.json")
-    exclusions = read_json(site / "publication-policy.json")["excluded_models"]
+    policy = read_json(site / "publication-policy.json")
+    exclusions = policy["excluded_models"]
+    ranked_community = policy["ranked_community_bundles"]
     scores = read_json(listener_scores)
     evidence_sha256 = sha256(listener_scores)
     if scores.get("score_version") != "listener-v1":
@@ -309,7 +312,7 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
                 raise ValueError(f"{source}: community publications are <YYYY-MM-DD>-<handle> directories")
             sets.append((f"{model.name}/community/{source.name}", source.name, sorted(source.glob("attempt-*"))))
     # Validate only referenced bundles, once each. Unreviewed submissions are not publication inputs.
-    from benchmark.contrib.validate_bundle import validate
+    from benchmark.contrib.validate_bundle import ATTEMPTS, DIGEST, validate
     required = set()
     for _, community, directories in sets:
         for directory in directories if community else []:
@@ -324,6 +327,19 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
             bundles[manifest_hash] = manifest.parent
     if required - bundles.keys():
         raise ValueError("Missing reviewed community bundle")
+    slots_by_set = {name: slots for name, _, slots in sets}
+    approved_sets = {}
+    for model, bundle_hash in ranked_community.items():
+        if model in exclusions or (models and model not in models):
+            continue
+        bundle = bundles.get(bundle_hash)
+        set_id = f"{model}/community/{bundle.name}" if bundle else None
+        directories = slots_by_set.get(set_id, [])
+        if (not bundle or bundle.parent.name != model
+                or [path.name for path in directories] != ATTEMPTS
+                or slots_by_set.get(model)):
+            raise ValueError(f"{model}: ranked community approval requires one complete reviewed set and vacant ranked slots")
+        approved_sets[set_id] = bundle_hash
     loaded, missing = [], []
     with tempfile.TemporaryDirectory(prefix="keygen-site-") as temporary:
         work = Path(temporary)
@@ -334,6 +350,15 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
                 if directory.is_symlink() or not directory.is_dir() or not re.fullmatch(r"attempt-[123]", directory.name):
                     raise ValueError(f"{directory}: invalid ranked slot")
                 row, config, campaign_hash = load_attempt(directory, report_root, bundles, community)
+                if set_id in approved_sets:
+                    publication = row["publication"]
+                    if (publication["bundle_sha256"] != approved_sets[set_id]
+                            or not publication.get("source_url")
+                            or not DIGEST.fullmatch(publication.get("trusted_agent_image", ""))
+                            or not re.fullmatch(r"[0-9a-f]{64}", publication.get("raw_profile_sha256", ""))):
+                        raise ValueError(f"{directory}: ranked approval requires a trusted receipt for the approved bundle")
+                    row["cohort"] = campaign_cohort({**config, "campaign_id": MAX_TIER_PREFIX + config["campaign_id"]})
+                    row["tier"] = tier_label(row["status_model"], row["cohort"]["condition"])
                 if not community:
                     directory, row, config, campaign_hash = resolve_infrastructure_retry(
                         directory, row, config, campaign_hash, report_root)
@@ -353,13 +378,15 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
         output.mkdir(parents=True, exist_ok=True)
         dist = output / "dist"
         dist.mkdir()
-        published, groups, campaign_rows = [], {}, {}
+        published, groups, campaign_rows, ranked_keys = [], {}, {}, {}
         for set_id, community, directory, row, selection, campaign_hash in loaded:
             ordinal = row["repetition"]
             cohort = row["cohort"]
             key = publication_model_key(row, metadata, campaign_hash)
-            # The public key is the model route (/tracker/<key>); a community set gets its own.
-            public_key = f"{key}-community-{community.lower()}" if community else key
+            exhibition = bool(community and set_id not in approved_sets)
+            public_key = f"{key}-community-{community.lower()}" if exhibition else key
+            if not exhibition and ranked_keys.setdefault(key, set_id) != set_id:
+                raise ValueError(f"{key}: multiple ranked attempt sets")
             model = set_id.split("/", 1)[0]
             group = groups.setdefault(set_id, {"cohort_key": cohort["key"], "model_key": public_key,
                 "name": display_name(model) + " (max-tier)", "tier": row["tier"],
@@ -417,7 +444,7 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
                              "attempt_selection": selection},
                              "repetitions", {price_id(row["model"]): prices.get(key, {})}, run_slug=run_slug,
                              no_media=no_media, verification=verification, lossless="flac")
-            default_name = f"{key} community {community} (attempt {ordinal})" if community else f"{key} (max-tier, attempt {ordinal})"
+            default_name = f"{key} community {community} (attempt {ordinal})" if exhibition else f"{key} (max-tier, attempt {ordinal})"
             # Community routes differ from the model key, so carry the model's release date on the run.
             run.update(model_key=public_key, name=public_display_name(identity.get("name", default_name), key, metadata),
                        ranked=False, release_date=release)
@@ -429,7 +456,7 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
                 run["provenance"]["retry_of"] = row["retry_of"]
                 run["provenance"]["superseded_attempts"] = row["superseded_attempts"]
             if row.get("publication"):
-                run.update(exhibition=True, publication_note=row["publication"]["note"])
+                run.update(exhibition=exhibition, publication_note=row["publication"]["note"])
                 run["provenance"].update(row["publication"])
                 run["provenance"]["configuration_source"] = "sealed community bundle contract"
             run["provenance"].pop("profile_sha256")

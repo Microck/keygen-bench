@@ -3,8 +3,9 @@
 Run one exact model three times and submit every outcome to
 [Microck/keygen-bench](https://github.com/Microck/keygen-bench).
 A merged submission is kept as evidence. After maintainer review and a trusted
-re-render and re-score, it can be published as an unranked `community-submitted`
-exhibition, separate from the ranked results; see [After review](#after-review).
+re-render and re-score, it can be published as `community-submitted`.
+Contributions can qualify for the official rankings under the same evidence
+and evaluation requirements as maintainer runs. See [After review](#after-review).
 
 
 ## Using an AI agent
@@ -444,12 +445,10 @@ never establish a trusted result.
 
 Merging your PR keeps the bundle in `submissions/` as evidence; it does not
 publish a result. After maintainer review and a trusted re-render and re-score,
-the maintainer may publish it as `community-submitted` in its own cohort, under
-`runs/<model>/community/<YYYY-MM-DD>-<handle>/`, beside and never replacing the
-maintainer's ranked attempts. It is playable, and all three attempts and any
-failures stay visible. It is an unranked exhibition, even after review: it never
-gets a comparative rank, podium place or average rank, and is never merged into
-the ranked results.
+the maintainer may publish it as `community-submitted` under
+`runs/<model>/community/<YYYY-MM-DD>-<handle>/`. All three attempts and any
+failures remain visible. The result is an exhibition unless the maintainer
+approves it for ranking under the same requirements as a maintainer campaign.
 
 Neither the validator nor maintainer review proves which model produced a file,
 that the declared route received the stated settings, or that no undisclosed

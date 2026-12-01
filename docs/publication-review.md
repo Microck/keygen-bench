@@ -60,9 +60,9 @@ compliance.
 A merged submission under `submissions/` is retained evidence, not a published
 result. Re-render and re-score submitted modules with the trusted evaluator
 rather than accepting submitted scores. A reviewed result keeps its
-`community-submitted` label, sits in its own cohort under
-`runs/<model>/community/<YYYY-MM-DD>-<handle>/`, and never receives a comparative
-rank. See [maintainer verification](../submissions/README.md#maintainer-verification)
+`community-submitted` label under `runs/<model>/community/<YYYY-MM-DD>-<handle>/`.
+Official ranking requires the same evidence and trusted evaluation as a
+maintainer campaign, plus approval tied to the sealed bundle. See [maintainer verification](../submissions/README.md#maintainer-verification)
 and [reviewed community publication](../web/classic/README.md#reviewed-community-publication).
 
 ## Maintainer runs

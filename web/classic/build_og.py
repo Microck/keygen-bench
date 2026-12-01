@@ -151,7 +151,10 @@ def model_card(m, total, path):
     room = W - 8 * K - d.textlength(f"{r['score']:.1f}", font=HUGE) - 70 * K
     nf = BIG if d.textlength(m["label"], font=BIG) <= room else font(1, 20 * 2)
     text(d, (64 * K, 42 * K if nf is BIG else 48 * K), m["label"], nf, PAL["white"], PAL["dsktop2"])
-    placement = "community-submitted, not ranked" if r.get("publication_note") else "exhibition, not ranked" if m["exhibition"] else f"rank {m['rank']} of {total}"
+    if m["exhibition"]:
+        placement = "community-submitted, not ranked" if r.get("publication_note") else "exhibition, not ranked"
+    else:
+        placement = f"rank {m['rank']} of {total}"
     text(d, (64 * K, 66 * K), f"{m['maker']}  |  {placement}", SMALL, PAL["dim"])
     text(d, (W - 8 * K, 38 * K), f"{r['score']:.1f}", HUGE, PAL["white"], PAL["looppin"], anchor="ra")
     sunken(d, [5 * K, 92 * K, W - 5 * K - 1, H - 6 * K - 1])
