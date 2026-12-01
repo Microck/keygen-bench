@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rank the three original Devin SWE 2.1 attempts submitted by felipebasurto after trusted rendering and scoring.
+
 - Allow reviewed contributor runs to enter the official rankings under the same evidence and trusted evaluation requirements as maintainer campaigns.
 
 - Add GLM-5.4 benchmark results and retain the quota-interrupted attempt.
