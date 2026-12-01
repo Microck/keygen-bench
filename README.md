@@ -27,7 +27,7 @@ start with [contributing runs](CONTRIBUTING-RUNS.md). the guided CLI builds the 
 
 model requests can cost money. credentials stay outside the model's sandbox and must never be committed. keep your working runs outside the repository and publish only reviewed bundles.
 
-a merged community submission under `submissions/` is kept as evidence, not published as a result. after maintainer review and a trusted re-render and re-score, it is published as `community-submitted` in its own cohort: playable, with all three attempts and any failures visible. it is an unranked exhibition, even after review: it never gets a rank, podium place or average rank and is never merged into the maintainer's ranked results. neither the bundle validator nor maintainer review proves which model produced a file, that the declared route received the stated settings, or that no undisclosed attempts happened. see [maintainer verification](submissions/README.md#maintainer-verification).
+a merged community submission under `submissions/` is kept as evidence. after maintainer review and a trusted re-render and re-score, all three attempts and any failures can be published as a playable `community-submitted` result. a contributor run can join the official rankings when the maintainer verifies it against the same evidence and evaluation requirements as a ranked campaign. see [maintainer verification](submissions/README.md#maintainer-verification).
 
 for campaign configuration, evaluation and reporting, see [the benchmark guide](benchmark/README.md).
 
@@ -59,7 +59,7 @@ every attempt behind the published results is in [`runs/`](runs/README.md), one 
 runs/<model>/
   attempt-1/ attempt-2/ attempt-3/   the three ranked attempts
   other/                             failed, retried, quota and older runs, other services
-  community/<date>-<handle>/         reviewed community publications (attempt-1/ to attempt-3/), unranked
+  community/<date>-<handle>/         reviewed community publications (attempt-1/ to attempt-3/)
 ```
 
 each attempt keeps the full model conversation, the submitted `tune.xm`, the trusted render and its scores. videos are left out and audio is stored as lossless FLAC (`flac -d --keep-foreign-metadata` restores the exact WAV).

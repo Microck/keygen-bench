@@ -71,9 +71,14 @@ review and may fail scoring.
 
 Merging a bundle retains evidence; it does not publish a result. Label accepted
 results `community-submitted`. Publish them in their own cohort with provenance
-and every attempt and failure visible. Verified community results stay playable
-exhibitions: they never receive a comparative rank, podium place or average rank,
-and they never join the maintainer's ranked results. Review and trusted rescoring
+and every attempt and failure visible. Verified community results are playable exhibitions unless a maintainer
+approves all three original attempt ordinals for ranking. To approve a bundle,
+verify the exact model and route, highest-tier settings, frozen benchmark
+condition, and trusted evaluation evidence against the same requirements as
+a ranked campaign. Record the model slug and sealed manifest SHA-256 in
+`data/site/publication-policy.json` under `ranked_community_bundles`. A model
+can have one ranked attempt set. Keep the reviewed artifacts under
+`community/` with their original attribution and source PR. Review and trusted rescoring
 do not prove which model produced a file, that the route received the declared
 settings, or that no undisclosed attempts happened. CI validation alone is not
 acceptance or a musical-quality claim. GitHub retains public history; handle
