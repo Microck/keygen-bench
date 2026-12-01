@@ -170,6 +170,17 @@ class ContribTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Secret'):
             validator.validate(self.bundle)
 
+    def test_environment_copy_source_is_allowed_but_printing_is_rejected(self):
+        for source in ("env = os.environ.copy()", "print(os.environ.copy())"):
+            with self.subTest(source=source):
+                self.mutate_json('attempt-1/trajectory.json', lambda trajectory: trajectory.update(
+                    messages=[{'role': 'assistant', 'content': source}]))
+                if source.startswith("print"):
+                    with self.assertRaisesRegex(ValueError, 'Secret'):
+                        validator.validate(self.bundle)
+                else:
+                    validator.validate(self.bundle)
+
     def test_lowercase_user_field_and_ciphertext_do_not_look_like_secrets(self):
         self.mutate_json('attempt-1/trajectory.json', lambda t: t.update(
             messages=[{'role': 'user', 'content': {'user': 'fixture',

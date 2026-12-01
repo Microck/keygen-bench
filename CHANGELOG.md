@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow reviewed contributor runs to enter the official rankings under the same evidence and trusted evaluation requirements as maintainer campaigns.
+
 - Add GLM-5.4 benchmark results and retain the quota-interrupted attempt.
 
 - Recover bounded or exact cost estimates from reconciled Anthropic-format usage receipts.

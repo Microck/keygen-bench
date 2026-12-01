@@ -186,18 +186,19 @@ python3 benchmark/contrib/validate_bundle.py submissions/MODEL/DATE-HANDLE \
   --rescore --trusted-agent-image keygen-ft2-benchmark:local \
   --rescore-out /absolute/private-review --publication-out runs/MODEL/community/DATE-HANDLE \
   --source-url https://github.com/OWNER/REPO/pull/NUMBER \
-  --publication-note "Community-submitted; disclose any route limits here. Not comparatively ranked."
+  --publication-note "Community-submitted; disclose any route limits here."
 ```
 
-The canonical builder publishes each community directory as its own
-`community-submitted` cohort and model route, `/tracker/<model>-community-<date-handle>`,
-with all three attempts and the review note retained in provenance. They are playable
-exhibitions, never comparative ranks, average ranks or podium entries, even after
-verification. Adding a community directory does not change the routes, slugs or
-ranks of the maintainer's `runs/<model>/attempt-N` slots. The builder accepts a
-publication receipt only inside `community/`, verifies it against the committed
-bundle with the same directory name and its original ordinals, and rejects
-receipts in maintainer slots. A rescore does not certify unverified upstream
+By default, the builder publishes a community result as an exhibition at
+`/tracker/<model>-community-<date-handle>`. For a ranked result, add the model
+slug and sealed manifest SHA-256 to `ranked_community_bundles` in
+`data/site/publication-policy.json` after the [maintainer review](../../submissions/README.md#maintainer-verification).
+The builder requires all three original attempt slots and a vacant ranked
+position for the model. It uses the official model route and retains the
+community receipt in each attempt's provenance. Receipts stay under
+`community/` and are verified against the committed bundle.
+
+A rescore does not certify unverified upstream
 generation settings, model identity or the absence of undisclosed attempts. Do not
 change the sealed bundle. Model metadata may explicitly use `release_date: null`
 with `release_date_note` when no release date has been verified; do not substitute
