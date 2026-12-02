@@ -156,6 +156,8 @@ commit `547ddb3f`; its original per-attempt input is not included here.
 Rebuild the additions with `build_spend.py` and add their recorded bounds to
 the historical bounds, without treating the snapshot as raw attempt records.
 
+GLM-5.4 uses the official API list rates published on 2026-12-02 to estimate recorded usage. The Coding Plan subscription charge remains unknown. The quota-interrupted response remains missing usage and is not treated as free.
+
 The Vibe addition uses `data/site/vibe-spend-usage.json` for the 19 physical attempts, eight readiness pilots and three queue probes. Missing response usage and cache splits stay unknown or bounded, not free. These are hosted list estimates, not subscription charges.
 
 Pricing uses the canonical builder's cache-write and context-tier rules. Complete

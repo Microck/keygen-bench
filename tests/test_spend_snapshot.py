@@ -61,5 +61,16 @@ class SpendSnapshotTest(unittest.TestCase):
         self.assertEqual(addition["unknown_usage_runs"], 0)
 
 
+    def test_glm_54_recorded_usage_matches_published_row(self):
+        site = ROOT / "data/site"
+        addition = build_spend([site / "glm-5.4-spend-usage.json"], site / "prices.json")
+        snapshot = json.loads((site / "spend.json").read_text())
+        row = next(row for row in snapshot["models"] if row["name"] == "glm-5.4")
+        self.assertEqual(addition["models"], [row])
+        self.assertEqual(addition["runs"], 7)
+        self.assertEqual(addition["unknown_usage_runs"], 1)
+        self.assertEqual(row["partial_bounded_runs"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

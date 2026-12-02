@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Price recorded GLM-5.4 usage at the newly published official API list rates, separate from the unknown Coding Plan charge.
+
 - Show SWE-2.1 estimated costs using Cognition’s published list rates.
 
 - Rank the three original Devin SWE 2.1 attempts submitted by felipebasurto after trusted rendering and scoring.
