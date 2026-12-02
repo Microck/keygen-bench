@@ -69,6 +69,8 @@
 
 ### Fixed
 
+- Retry transient HTTP 502 responses within the existing bounded transport policy.
+
 - Treat Devin as a bridge provider in contributor provenance so configuration requires the authorized bridge executable and public bundles carry its digest without the private loopback endpoint.
 - Preserve tracker playback traces when an Average-ranking row prefetches them before the tracker opens.
 - Release removed predictive controls from position and resize observation without waiting for all controls to disappear.

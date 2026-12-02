@@ -414,7 +414,7 @@ class NativeProtocolTests(unittest.TestCase):
             with patch.object(native, "validate_url", return_value=base), worker_env(root, spec):
                 model = native.build_probe_model(config, spec, root)
                 self.retry_waits = []
-                model = run.backoff_transport_errors(model, config, sleep=self.retry_waits.append)
+                model = run.backoff_transport_errors(model, config, sleep=self.retry_waits.append, provider=spec["provider"])
                 if bound:
                     model = run.bound_content_filter(model, spec, root)
                 try:
@@ -437,8 +437,9 @@ class NativeProtocolTests(unittest.TestCase):
                 spec["model"] = spec["response_model"] = "kimi-k3"
                 slept = []
                 with patch.object(native, "validate_url", return_value=base), worker_env(root, spec):
-                    model = run.wait_out_upstream_outage(native.build_probe_model(CONFIG, spec, root), spec, root,
-                                                         sleep=slept.append)
+                    model = run.backoff_transport_errors(native.build_probe_model(RETRYING, spec, root), RETRYING,
+                                                         sleep=slept.append, provider=spec["provider"])
+                    model = run.wait_out_upstream_outage(model, spec, root, sleep=slept.append)
                     try:
                         outcome = model.query([{"role": "user", "content": "Use bash"}])
                     except Exception as error:  # noqa: BLE001 - the classified failure is the outcome
@@ -555,7 +556,7 @@ class NativeProtocolTests(unittest.TestCase):
 
         waits = []
         model = ConnectionFailures(2)
-        run.backoff_transport_errors(model, RETRYING, sleep=waits.append)
+        run.backoff_transport_errors(model, RETRYING, sleep=waits.append, provider="custom")
         self.assertEqual(model._query([{"role": "user", "content": "hello"}]), {"ok": True})
         self.assertEqual(len(model.sends), 3)
         self.assertEqual(model.sends[0], model.sends[1])
@@ -563,25 +564,26 @@ class NativeProtocolTests(unittest.TestCase):
         self.assertEqual(waits, [15, 30])
 
         exhausted = ConnectionFailures(3)
-        run.backoff_transport_errors(exhausted, RETRYING, sleep=lambda _: None)
+        run.backoff_transport_errors(exhausted, RETRYING, sleep=lambda _: None, provider="custom")
         with self.assertRaises(litellm.APIConnectionError):
             exhausted._query([])
         self.assertEqual(len(exhausted.sends), 3)
 
     def test_transport_failures_are_retried_within_bound_on_every_protocol(self):
         for api in ("chat", "messages", "responses"):
-            with self.subTest(api=api):
-                outcome, seen, events = self.query_once(RETRYING, [(503, "overloaded"), (500, "reset")], api=api)
-                self.assertIsInstance(outcome, dict)
-                self.assertEqual(len(seen), 3)
-                self.assertEqual(events, ["request", "request", "request", "response"])
-                self.assertEqual(self.retry_waits, [15, 30])
-                self.assertEqual(self.totals["transport_retries"], 2)
-                self.assertEqual(len({json.dumps(payload, sort_keys=True) for _, payload in seen}), 1)
-                outcome, seen, _ = self.query_once(RETRYING, [(500, "down")] * 3, api=api)
-                self.assertEqual(native.classify_error(outcome), "transport_error")
-                self.assertEqual(len(seen), 1 + native.MAX_TRANSPORT_RETRIES)
-                self.assertEqual(self.retry_waits, [15, 30])
+            for status in (502, 503):
+                with self.subTest(api=api, status=status):
+                    outcome, seen, events = self.query_once(RETRYING, [(status, "unavailable"), (500, "reset")], api=api)
+                    self.assertIsInstance(outcome, dict)
+                    self.assertEqual(len(seen), 3)
+                    self.assertEqual(events, ["request", "request", "request", "response"])
+                    self.assertEqual(self.retry_waits, [15, 30])
+                    self.assertEqual(self.totals["transport_retries"], 2)
+                    self.assertEqual(len({json.dumps(payload, sort_keys=True) for _, payload in seen}), 1)
+                    outcome, seen, _ = self.query_once(RETRYING, [(status, "down")] * 3, api=api)
+                    self.assertEqual(native.classify_error(outcome), "transport_error")
+                    self.assertEqual(len(seen), 1 + native.MAX_TRANSPORT_RETRIES)
+                    self.assertEqual(self.retry_waits, [15, 30])
 
     def test_transport_backoff_has_bounded_delays(self):
         import litellm
@@ -594,7 +596,7 @@ class NativeProtocolTests(unittest.TestCase):
                                              retry_policy=native.transport_retry_policy(0))
 
             waits = []
-            model = run.backoff_transport_errors(SyntheticNative(), RETRYING, sleep=waits.append)
+            model = run.backoff_transport_errors(SyntheticNative(), RETRYING, sleep=waits.append, provider="custom")
             self.assertIsNotNone(model._query([{"role": "user", "content": "Use bash"}]))
             self.assertEqual(len(seen), 3)
             self.assertEqual(waits, [15, 30])
@@ -602,7 +604,7 @@ class NativeProtocolTests(unittest.TestCase):
         # A later quota error must stop immediately, even after a retryable failure.
         with peer("responses", failures=[(503, "unavailable"), (429, "quota")]) as (base, seen):
             waits = []
-            model = run.backoff_transport_errors(SyntheticNative(), RETRYING, sleep=waits.append)
+            model = run.backoff_transport_errors(SyntheticNative(), RETRYING, sleep=waits.append, provider="custom")
             with self.assertRaises(litellm.RateLimitError):
                 model._query([{"role": "user", "content": "Use bash"}])
             self.assertEqual(len(seen), 2)
@@ -614,7 +616,7 @@ class NativeProtocolTests(unittest.TestCase):
 
         quota = "Upstream request failed: Insufficient account funds"
         for api in ("chat", "messages", "responses"):
-            for status in (500, 503):
+            for status in (500, 502, 503):
                 for prefix in ([], [(503, "temporarily unavailable")]):
                     with self.subTest(api=api, status=status, prefix=bool(prefix)), \
                             peer(api, failures=[*prefix, (status, quota)]) as (base, seen):
@@ -626,7 +628,7 @@ class NativeProtocolTests(unittest.TestCase):
                             "retry_policy": native.transport_retry_policy(0)},
                             litellm_model_registry=None, set_cache_control=None)
                         waits = []
-                        model = run.backoff_transport_errors(model, RETRYING, sleep=waits.append)
+                        model = run.backoff_transport_errors(model, RETRYING, sleep=waits.append, provider="custom")
                         with self.assertRaises(Exception) as raised:
                             model._query([{"role": "user", "content": "Use bash"}])
                         self.assertEqual(native.classify_error(raised.exception), "quota_or_rate_limit")
