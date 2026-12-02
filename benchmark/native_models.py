@@ -147,9 +147,8 @@ OBSERVATION = (
 # mini-swe-agent's own query retry is always off, so a failed request never re-enters the agent.
 TRANSPORT_RETRY_DELAYS_SECONDS = (15, 30)
 MAX_TRANSPORT_RETRIES = len(TRANSPORT_RETRY_DELAYS_SECONDS)
-# Retried error classes after the pinned LiteLLM exception mapping: timeouts, 500 (connection
-# resets/drops map here) and 503. 4xx classes and unmapped errors (502 BadGateway, generic
-# APIError such as funds failures) are not retried. Each error is classified independently.
+# LiteLLM retry fields are kept at zero by the controller. Controller backoff separately
+# covers timeouts, connection errors and HTTP 500, 502 and 503, excluding quota errors.
 RETRIED_ERRORS = ("TimeoutErrorRetries", "InternalServerErrorRetries", "ServiceUnavailableErrorRetries")
 NEVER_RETRIED_ERRORS = ("BadRequestErrorRetries", "AuthenticationErrorRetries", "RateLimitErrorRetries",
                         "ContentPolicyViolationErrorRetries", "DefaultRetries")
@@ -689,8 +688,8 @@ def validate_model(config: dict, model: dict) -> dict:
         "output_limit_enforced": None,  # Provider delivery requires the real payload gate.
         "retry_policy": {"mini_attempts": 1, "sdk_transport_retries": 0, "controller_transport_retries": native["retries"],
                          "retry_delays_seconds": list(TRANSPORT_RETRY_DELAYS_SECONDS[:native["retries"]]),
-                         "retried": "timeouts, connection errors, HTTP 500 and HTTP 503",
-                         "never_retried": "HTTP 4xx incl. 429, recognized quota/funds failures, 502 and other unmapped errors",
+                         "retried": "timeouts, connection errors, HTTP 500, HTTP 502 and HTTP 503",
+                         "never_retried": "HTTP 4xx incl. 429, recognized quota/funds failures and other unmapped errors",
                          **({"upstream_outage": "OpenCode Go 'Endpoint is unavailable' (429/502): re-sent "
                                                 "every 15 s, up to 40 times per request (run.UPSTREAM_WAITS)"}
                             if provider == "go" else {}),
@@ -829,7 +828,7 @@ def classify_error(error: Exception, run_dir: Path | None = None) -> str:
     if name in {"AuthenticationError", "PermissionDeniedError"}:
         return "authentication_error"
     if name in {"Timeout", "APITimeoutError", "TimeoutError", "APIConnectionError",
-                "ServiceUnavailableError", "InternalServerError", "ReadError", "RemoteProtocolError",
+                "ServiceUnavailableError", "InternalServerError", "BadGatewayError", "ReadError", "RemoteProtocolError",
                 "ReadTimeout", "ConnectTimeout", "WriteTimeout", "PoolTimeout"}:
         return "transport_error"
     if name in {"UnsupportedParamsError", "BadRequestError", "NotFoundError"}:

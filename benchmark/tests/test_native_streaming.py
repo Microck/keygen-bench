@@ -211,15 +211,22 @@ class NativeStreamingTests(unittest.TestCase):
                 self.assertEqual(effective["model_kwargs"]["api_base"], base)
 
     def test_native_sdk_base_classes_do_not_broaden_legacy_retry_classes(self):
-        import litellm
+        import httpx
+        import openai
+
+        # APIConnectionError is explicitly retried; use an unmapped future LiteLLM
+        # subclass to exercise the guard against broad OpenAI base-class catches.
+        class UnmappedLegacyError(openai.APIConnectionError):
+            __module__ = "litellm.exceptions"
+
         class FailingLegacyModel:
             calls = 0
             def _query(self, messages):
                 self.calls += 1
-                raise litellm.APIConnectionError(message="unmapped legacy error", model="fixture", llm_provider="openai")
+                raise UnmappedLegacyError(message="unmapped legacy error", request=httpx.Request("POST", "https://example.test"))
         model, waits = FailingLegacyModel(), []
-        run.backoff_transport_errors(model, CONFIG, sleep=waits.append)
-        with self.assertRaises(litellm.APIConnectionError):
+        run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
+        with self.assertRaises(UnmappedLegacyError):
             model._query(MESSAGES)
         self.assertEqual((model.calls, waits), (1, []))
 
@@ -228,24 +235,29 @@ class NativeStreamingTests(unittest.TestCase):
             root = Path(temporary)
             with worker(root, base) as (model, spec):
                 waits = []
-                run.backoff_transport_errors(model, CONFIG, sleep=waits.append)
+                run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
                 with self.assertRaises(Exception) as caught:
                     model.query(MESSAGES)
                 self.assertEqual(native.classify_error(caught.exception), "quota_or_rate_limit")
                 self.assertEqual((len(seen), waits), (2, [15]))
 
-    def test_opening_502_and_funds_500_are_not_retried(self):
-        for mode in ("http502", "httpquota500"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary, endpoint([mode]) as (base, seen, _):
+    def test_opening_502_retries_and_funds_500_does_not(self):
+        for modes, expected_sends, expected_waits in ((["http502", "complete"], 2, [15]),
+                                                       (["httpquota500"], 1, [])):
+            with self.subTest(modes=modes), tempfile.TemporaryDirectory() as temporary, endpoint(modes) as (base, seen, _):
                 root = Path(temporary)
                 with worker(root, base) as (model, spec):
                     waits = []
-                    run.backoff_transport_errors(model, CONFIG, sleep=waits.append)
-                    with self.assertRaises(Exception) as caught:
-                        model.query(MESSAGES)
-                    self.assertEqual((len(seen), waits), (1, []))
-                    if mode == "httpquota500":
+                    run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
+                    if modes[0] == "httpquota500":
+                        with self.assertRaises(Exception) as caught:
+                            model.query(MESSAGES)
                         self.assertEqual(native.classify_error(caught.exception, root), "quota_or_rate_limit")
+                    else:
+                        model.query(MESSAGES)
+                    self.assertEqual((len(seen), waits), (expected_sends, expected_waits))
+                    if len(seen) == 2:
+                        self.assertEqual(seen[0], seen[1])
 
     def test_received_fields_and_values_round_trip_without_sdk_defaults(self):
         for mode in ("complete", "explicitnull", "aliased"):
@@ -313,7 +325,7 @@ class NativeStreamingTests(unittest.TestCase):
                 root = Path(temporary)
                 with worker(root, base) as (model, spec):
                     waits = []
-                    run.backoff_transport_errors(model, CONFIG, sleep=waits.append)
+                    run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
                     message = model.query(MESSAGES)
                     self.assertEqual(waits, [15])
                     self.assertEqual(seen[0], seen[1])
@@ -330,7 +342,7 @@ class NativeStreamingTests(unittest.TestCase):
             root = Path(temporary)
             with worker(root, base) as (model, spec):
                 waits = []
-                run.backoff_transport_errors(model, CONFIG, sleep=waits.append)
+                run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
                 with self.assertRaises(httpx.RemoteProtocolError):
                     model.query(MESSAGES)
                 self.assertEqual(waits, [15, 30])
@@ -346,7 +358,7 @@ class NativeStreamingTests(unittest.TestCase):
                 root = Path(temporary)
                 with worker(root, base) as (model, spec):
                     waits = []
-                    run.backoff_transport_errors(model, CONFIG, sleep=waits.append)
+                    run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
                     with self.assertRaises(Exception) as caught:
                         model.query(MESSAGES)
                     self.assertEqual(native.classify_error(caught.exception, root), category)
@@ -407,7 +419,7 @@ def cancellation_check():
         root = Path(temporary)
         with worker(root, base) as (model, spec):
             waits = []
-            run.backoff_transport_errors(model, CONFIG, sleep=waits.append)
+            run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
             previous = signal.getsignal(signal.SIGALRM)
             def cancel(signum, frame):
                 raise KeyboardInterrupt

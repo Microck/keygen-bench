@@ -155,7 +155,7 @@ def worker(spec_path: Path) -> None:
         }
         run.write_json(root / "runtime-provenance.json", provenance)
         # The pilot runs the production request path: outage waits inside the content-filter bound.
-        native = run.backoff_transport_errors(build_probe_model(spec["config"], model, root), spec["config"])
+        native = run.backoff_transport_errors(build_probe_model(spec["config"], model, root), spec["config"], provider=model["provider"])
         native = run.wait_out_upstream_outage(native, model, root)
         native = run.bound_content_filter(native, model, root)
         agent = DefaultAgent(

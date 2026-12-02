@@ -491,7 +491,7 @@ def bound_content_filter(native, model: dict, run_dir: Path):
     return native
 
 
-def backoff_transport_errors(native, config: dict, sleep=time.sleep):
+def backoff_transport_errors(native, config: dict, sleep=time.sleep, *, provider: str):
     """Retry transient transport failures with bounded delays, preserving native request history."""
     import litellm
     import openai
@@ -500,7 +500,7 @@ def backoff_transport_errors(native, config: dict, sleep=time.sleep):
     send = native._query
     retries = config["native"]["retries"]
     legacy_retryable = (litellm.Timeout, litellm.APIConnectionError, litellm.InternalServerError,
-                        litellm.ServiceUnavailableError)
+                        litellm.ServiceUnavailableError, litellm.BadGatewayError)
     retryable = (*legacy_retryable, openai.APIConnectionError, openai.InternalServerError, httpx.ReadError,
                  httpx.RemoteProtocolError, httpx.TimeoutException)
 
@@ -512,8 +512,11 @@ def backoff_transport_errors(native, config: dict, sleep=time.sleep):
                 # Native OpenAI classes are also bases of LiteLLM classes, so
                 # retry only explicitly allowed Chat/Messages mapped exceptions.
                 if (type(exc).__module__.startswith("litellm") and not isinstance(exc, legacy_retryable)
-                        or isinstance(exc, openai.InternalServerError) and exc.status_code not in {500, 503}
-                        or classify_error(exc) == "quota_or_rate_limit" or attempt == retries):
+                        or isinstance(exc, openai.InternalServerError) and exc.status_code not in {500, 502, 503}
+                        or classify_error(exc) == "quota_or_rate_limit"
+                        or ("upstream_outage" in route_policy(provider)
+                            and UPSTREAM_UNAVAILABLE_MARKER in str(exc).lower())
+                        or attempt == retries):
                     raise
                 sleep(TRANSPORT_RETRY_DELAYS_SECONDS[attempt])
 
@@ -567,7 +570,7 @@ def worker(spec_path: Path) -> None:
     secrets = [os.environ[target]]
     agent = None
     try:
-        native = backoff_transport_errors(build_model(config, model, run_dir), config)
+        native = backoff_transport_errors(build_model(config, model, run_dir), config, provider=model["provider"])
         native = wait_out_upstream_outage(native, model, run_dir)
         agent = DefaultAgent(bound_content_filter(native, model, run_dir),
                              Sandbox(spec["docker"], spec["container"], config["limits"]["command_seconds"]),
