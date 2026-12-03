@@ -60,7 +60,7 @@ def file_digest(path: Path) -> str:
 
 
 def source_provenance() -> dict:
-    names = ["run.py", "campaign.py", "native_models.py", "artifacts.py", "bridge.py", "visualize.sh", "Dockerfile", "requirements.txt"]
+    names = ["run.py", "campaign.py", "native_models.py", "transport_errors.py", "artifacts.py", "bridge.py", "visualize.sh", "Dockerfile", "requirements.txt"]
     return {name: file_digest(HERE / name) for name in names if (HERE / name).is_file()}
 
 
@@ -72,7 +72,8 @@ def upstream_provenance(api: str) -> dict:
     package = importlib.metadata.distribution("mini-swe-agent")
     model = "LitellmResponseModel" if api == "responses" else "LitellmModel"
     filename = "litellm_response_model.py" if api == "responses" else "litellm_model.py"
-    sources = {"DefaultAgent": file_digest(Path(package.locate_file("minisweagent/agents/default.py"))),
+    sources = {"transport_errors": file_digest(HERE / "transport_errors.py"),
+               "DefaultAgent": file_digest(Path(package.locate_file("minisweagent/agents/default.py"))),
                model: file_digest(Path(package.locate_file("minisweagent/models/" + filename)))}
     if api == "responses":
         sdk = importlib.metadata.distribution("openai")
@@ -92,8 +93,20 @@ def unblocked_exchanges(records: list) -> list:
     transport retry, not another history turn. Keep a final unanswered request so pilot
     verification still rejects incomplete audits. The original audit is never changed.
     """
-    kept, start = [], None
+    kept, start, retry_request = [], None, None
     for record in records:
+        if record.get("event") == "response_retry":
+            if (start is None or len(kept) != start + 2
+                    or kept[-1].get("identity_status") != "gateway_error"
+                    or kept[-1].get("provider_error_code") != "server_error"
+                    or kept[-1].get("provider_retry_eligible") is not True
+                    or kept[-1].get("response_model") != kept[-1].get("expected_response_model")
+                    or not kept[-1].get("response_model")):
+                raise ValueError("Invalid terminal response retry audit")
+            retry_request = kept[start]
+            del kept[start:]
+            start = None
+            continue
         if record.get("event") == "stream_interrupted":
             continue  # Keep its unanswered send until an identical retry supersedes it.
         if record.get("event") in {"content_filter_block", "upstream_unavailable"}:
@@ -102,6 +115,10 @@ def unblocked_exchanges(records: list) -> list:
             start = None
             continue
         if record.get("event") == "request":
+            if retry_request is not None:
+                if any(record.get(key) != retry_request.get(key) for key in ("model", "input_sha256", "tools_sha256", "settings")):
+                    raise ValueError("Terminal native request changed before its retry")
+                retry_request = None
             if start is not None and len(kept) == start + 1:
                 if any(record.get(key) != kept[start].get(key)
                        for key in ("model", "input_sha256", "tools_sha256", "settings")):
@@ -109,6 +126,8 @@ def unblocked_exchanges(records: list) -> list:
                 del kept[start:]
             start = len(kept)
         kept.append(record)
+    if retry_request is not None:
+        raise ValueError("Terminal response retry lacks a following request")
     return kept
 
 
