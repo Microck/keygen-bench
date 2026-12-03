@@ -284,6 +284,9 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
     policy = read_json(site / "publication-policy.json")
     exclusions = policy["excluded_models"]
     ranked_community = policy["ranked_community_bundles"]
+    historical_sources = policy.get("reviewed_historical_sources", {})
+    if not set(historical_sources).issubset(ranked_community.values()):
+        raise ValueError("Historical source pins require an approved ranked bundle")
     scores = read_json(listener_scores)
     evidence_sha256 = sha256(listener_scores)
     if scores.get("score_version") != "listener-v1":
@@ -323,7 +326,7 @@ def build_from_runs(runs_root: Path, output: Path, listener_scores: Path,
     for manifest in submissions.glob("*/*/manifest.json") if required else []:
         manifest_hash = sha256(manifest)
         if manifest_hash in required:
-            validate(manifest.parent)
+            validate(manifest.parent, historical_sources=historical_sources.get(manifest_hash))
             bundles[manifest_hash] = manifest.parent
     if required - bundles.keys():
         raise ValueError("Missing reviewed community bundle")

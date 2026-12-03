@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Inkling 2 Small and Muse Spark Open benchmark attempts and recorded API usage.
+
 - Price recorded GLM-5.4 usage at the newly published official API list rates, separate from the unknown Coding Plan charge.
 
 - Show SWE-2.1 estimated costs using Cognition’s published list rates.

@@ -143,7 +143,7 @@ def seal(root, metadata):
         name: sha(path) for name, path in inventory(root).items() if name != "manifest.json"}})
 
 
-def validate(root):
+def validate(root, *, historical_sources=None):
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Bundle must be a regular directory")
@@ -174,7 +174,10 @@ def validate(root):
     if set(environment) != {"contract", "images", "image_details", "base_layers", "model",
                             "tier_source", "handle", "runtime", "packages"}:
         raise ValueError("Unexpected environment fields")
-    if environment["contract"] != contract():
+    expected_contract = contract()
+    if historical_sources is not None:
+        expected_contract["sources"] = historical_sources
+    if environment["contract"] != expected_contract:
         raise ValueError("Frozen prompt, pins or limits mismatch")
     base_layers = environment["base_layers"]
     if set(environment["images"]) != {"agent", "visualizer"} or set(environment["image_details"]) != {"agent", "visualizer"}:

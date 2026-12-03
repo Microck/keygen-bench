@@ -26,6 +26,8 @@ def validate_totals(totals: dict, identity: str) -> None:
         raise ValueError(f"{identity}: totals must be an object or null")
     for field in TOKEN_FIELDS:
         value = totals.get(field, 0 if field in TOKEN_FIELDS[3:] else None)
+        if field == "cached_tokens" and value is None and field not in totals:
+            continue
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise ValueError(f"{identity}: {field} must be a nonnegative integer; use totals: null for unknown usage")
     if sum(totals.get(field, 0) for field in ("cached_tokens", *TOKEN_FIELDS[3:])) > totals["prompt_tokens"]:
@@ -82,11 +84,13 @@ def build_spend(inputs: list[Path], prices_path: Path) -> dict:
                 if not isinstance(requests, list) or not requests:
                     raise ValueError(f"{identity}: requests must be a nonempty array of usage objects or null entries")
                 observed = {field: 0 for field in TOKEN_FIELDS}
+                cache_known = True
                 for request in requests:
                     if request is None:
                         complete = False
                         continue
                     validate_totals(request, identity)
+                    cache_known &= "cached_tokens" in request
                     for field in TOKEN_FIELDS:
                         observed[field] += request.get(field, 0)
                     usd = estimate_request_cost(request, safe_price)
@@ -99,7 +103,10 @@ def build_spend(inputs: list[Path], prices_path: Path) -> dict:
                             ranges.append(interval)
                         else:
                             unknown_cost = True
-                if totals is None or any(observed[field] != totals.get(field, 0) for field in TOKEN_FIELDS):
+                if (totals is None or any(observed[field] != totals.get(field, 0)
+                                           for field in TOKEN_FIELDS if field != "cached_tokens")
+                        or cache_known != ("cached_tokens" in totals)
+                        or (cache_known and observed["cached_tokens"] != totals["cached_tokens"])):
                     raise ValueError(f"{identity}: totals must equal the recorded request usage")
                 fully_priced = complete and len(known_costs) == len(requests)
             else:
@@ -154,7 +161,7 @@ def build_spend(inputs: list[Path], prices_path: Path) -> dict:
         model["recorded_usage_cost_range_usd"] = recorded_range(model.pop("_lower", []), model.pop("_upper", []))
     return {
         "generated": datetime.now(timezone.utc).isoformat(),
-        "basis": "Only explicitly supplied, deduplicated started attempts. Recorded token usage at documented maker list prices; not a provider bill. total_usd includes only priceable recorded portions. The recorded-usage interval also covers documented context tiers and missing cache-write splits. Missing usage and undocumented prices have no finite upper bound here. Neither total describes complete historical spending.",
+        "basis": "Only explicitly supplied, deduplicated started attempts. Recorded token usage at documented maker list prices; not a provider bill. total_usd includes only priceable recorded portions. The recorded-usage interval also covers documented context tiers and missing cache-read or cache-write splits. Missing usage and undocumented prices have no finite upper bound here. Neither total describes complete historical spending.",
         "total_usd": round(math.fsum(costs), 2) if costs else None,
         "runs": len(seen), "priced_runs": priced_runs, "unpriced_runs": len(seen) - priced_runs,
         "partial_priced_runs": partial_priced_runs, "unknown_usage_runs": unknown_usage_runs,

@@ -51,6 +51,26 @@ class SpendTests(unittest.TestCase):
         self.assertEqual(spend["models"][0]["usd"], 0.917)
         self.assertEqual((spend["priced_runs"], spend["unpriced_runs"]), (1, 0))
 
+    def test_missing_cached_split_is_bounded_not_zero(self):
+        exact = {"prompt_tokens": 1000000, "cached_tokens": 500000, "completion_tokens": 0}
+        unknown = {"prompt_tokens": 1000000, "completion_tokens": 0}
+        spend = self.build([{"id": "one", "model": "example", "totals": {
+            "prompt_tokens": 2000000, "completion_tokens": 0}, "requests": [exact, unknown]}], self.price())
+        interval = spend["recorded_usage_cost_range_usd"]
+        self.assertEqual((interval["min"], interval["max"]), (2.5, 3.5))
+        self.assertEqual((spend["priced_runs"], spend["bounded_runs"], spend["unknown_usage_runs"]), (0, 1, 0))
+
+    def test_aggregate_cannot_claim_exact_cache_when_request_split_unknown(self):
+        usage = self.root / "usage.json"
+        prices = self.root / "prices.json"
+        output = self.root / "spend.json"
+        usage.write_text(json.dumps({"attempts": [{"id": "one", "model": "example",
+            "totals": {"prompt_tokens": 1, "cached_tokens": 0, "completion_tokens": 0},
+            "requests": [{"prompt_tokens": 1, "completion_tokens": 0}]}]}))
+        prices.write_text(json.dumps({"models": [self.price()]}))
+        result = subprocess.run([sys.executable, str(BUILDER), "--input", str(usage), "--prices", str(prices), "--output", str(output)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_partial_usage_contributes_known_cost_but_stays_unpriced(self):
         recorded = {"prompt_tokens": 1000000, "cached_tokens": 0, "completion_tokens": 1000000}
         spend = self.build([
