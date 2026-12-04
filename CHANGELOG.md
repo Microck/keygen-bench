@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Nemotron 3.5 Super VL benchmark attempts and recorded API usage.
+
 - Add Muse Ember 1.0 benchmark attempts and recorded API usage.
 
 - Add Muse Wonder 1.0 benchmark attempts and recorded API usage.
