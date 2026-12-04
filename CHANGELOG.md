@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Muse Wonder 1.0 benchmark attempts and recorded API usage.
+
 - Add Qwen4 Max benchmark attempts and recorded API usage.
 
 - Add Inkling 2 Small and Muse Spark Open benchmark attempts and recorded API usage.
