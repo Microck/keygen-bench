@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Muse Ember 1.0 benchmark attempts and recorded API usage.
+
 - Add Muse Wonder 1.0 benchmark attempts and recorded API usage.
 
 - Add Qwen4 Max benchmark attempts and recorded API usage.
