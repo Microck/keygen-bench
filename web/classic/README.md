@@ -81,6 +81,11 @@ linked campaign, the builder also checks the frozen origin status hash,
 campaign identity and unchanged model condition. Later failures within that same
 queue can use full runner retry records when their campaign, ordinal, model and
 predecessor match; model failures and already-scored results remain ineligible.
+When older same-campaign runners attach multiple retries directly to one origin,
+the builder accepts them only if timestamps prove that each retry started after
+the previous one finished and all but the last are non-model infrastructure
+failures. Missing or overlapping times and retries after a scored result fail
+closed. All earlier attempts remain in the final result provenance.
 The original stays in its slot
 and in provenance; a scored result is never replaced. It verifies frozen campaign identities, retained
 profiles, submitted XM checksums, playback traces and byte-exact decoded

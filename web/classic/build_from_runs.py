@@ -220,13 +220,37 @@ def resolve_infrastructure_retry(directory: Path, row: dict, config: dict, campa
             if (status.get("repetition") != ordinal or status.get("model") != row["status_model"]
                     or retry["retry_of"] != row["attempt_id"] or attempt_id in seen):
                 raise ValueError(f"{candidate}: retry differs from the original frozen condition")
-            candidates.append((candidate, retry, retry_config, retry_hash))
-        if len(candidates) > 1:
-            raise ValueError(f"{directory}: multiple retries follow the same attempt")
+            candidates.append((candidate, retry, retry_config, retry_hash, status))
         if not candidates:
             break
+        if len(candidates) > 1:
+            # Older runners attach each retry to its original ordinal. Only a strictly
+            # sequential series of failures may precede the final attempt.
+            if any(item[3] != campaign_hash or type(item[4].get("started_at")) not in (int, float)
+                   or type(item[4].get("finished_at")) not in (int, float)
+                   or not math.isfinite(item[4]["started_at"]) or not math.isfinite(item[4]["finished_at"])
+                   or item[4]["started_at"] >= item[4]["finished_at"] for item in candidates):
+                raise ValueError(f"{directory}: multiple retries lack a proven chronological order")
+            candidates.sort(key=lambda item: item[4]["started_at"])
+            origin_status = read_json(checked_path(directory, "status.json"))
+            origin_end = origin_status.get("finished_at")
+            if (type(origin_end) not in (int, float) or not math.isfinite(origin_end)
+                    or origin_end >= candidates[0][4]["started_at"]):
+                raise ValueError(f"{directory}: retry begins before the origin has finished")
+            if any(not rerunnable(item[1]) or item[1].get("model_failure") is True
+                   or item[4]["finished_at"] >= following[4]["started_at"]
+                   for item, following in zip(candidates, candidates[1:])):
+                raise ValueError(f"{directory}: multiple retries overlap or follow a non-retryable attempt")
+            superseded = {item[1]["attempt_id"] for item in candidates[:-1]}
+            for entry in other.iterdir():
+                candidate_status = entry / "status.json"
+                if candidate_status.is_file() and read_json(checked_path(entry, "status.json")).get("retry_of") in superseded:
+                    raise ValueError(f"{directory}: ambiguous retry branch")
+            seen.update(superseded)
         history.append({key: row.get(key) for key in ("attempt_id", "status", "outcome", "failure_category")})
-        directory, row, config, campaign_hash = candidates[0]
+        history.extend({key: item[1].get(key) for key in ("attempt_id", "status", "outcome", "failure_category")}
+                       for item in candidates[:-1])
+        directory, row, config, campaign_hash, _ = candidates[-1]
         seen.add(row["attempt_id"])
     if history:
         row["superseded_attempts"] = history

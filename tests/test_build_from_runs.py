@@ -106,6 +106,61 @@ class RunsBuilderTests(unittest.TestCase):
         self.assertEqual(third["score"], 95.0)
         self.assertEqual(len(third["provenance"]["superseded_attempts"]), 2)
 
+    def test_sibling_retries_require_ordered_failures_before_success(self):
+        original, first, directory, proof = self.add_infrastructure_retry()
+        origin_path = self.runs / "test-model" / "attempt-3" / "status.json"
+        origin = json.loads(origin_path.read_text())
+        origin["finished_at"] = 5
+        self.dump(origin_path, origin)
+        origin_profile_path = origin_path.parent / "profile.json"
+        origin_profile = json.loads(origin_profile_path.read_text())
+        origin_profile["inputs"]["artifacts"]["status.json"] = sha256(origin_path)
+        self.dump(origin_profile_path, origin_profile)
+        status_path = directory / "status.json"
+        status = json.loads(status_path.read_text())
+        status.update(status="QUOTA_ERROR", eligible=False, failure_category="QUOTA", started_at=10, finished_at=20)
+        self.dump(status_path, status)
+        profile_path = directory / "profile.json"
+        profile = json.loads(profile_path.read_text())
+        profile.update(status="QUOTA_ERROR", eligible=False, evaluation_status="ineligible", run_failure_category="QUOTA")
+        profile["inputs"]["artifacts"]["status.json"] = sha256(status_path)
+        self.dump(profile_path, profile)
+        last = original + "-retry-2"
+        other = self.runs / "test-model" / "other" / "2026-01-02-retry"
+        distinct_xm = self.root / "sibling.xm"
+        distinct_xm.write_bytes(b"independent synthetic retry")
+        self.make_attempt(3, 9.5, directory=other,
+            status={"attempt_id": last, "retry_of": original, "started_at": 30, "finished_at": 40},
+            identity={"attempt_id": last, "slot": "other", "path": "other/" + other.name}, xm=distinct_xm)
+        self.dump(other / "campaign.json", {"campaign": self.config, "sha256": digest(self.config)})
+        self.dump(self.runs / "test-model" / f"retry-{last}.json",
+                  {"campaign_sha256": digest(self.config), "attempt_id": last, "retry_of": original})
+        self.write_site()
+        third = next(item for item in self.build()["runs"] if item["provenance"]["attempt_ordinal"] == 3)
+        self.assertEqual(third["score"], 95.0)
+        self.assertEqual([x["attempt_id"] for x in third["provenance"]["superseded_attempts"]], [original, first])
+        # A child of a superseded sibling creates an ambiguous retry tree.
+        branch = self.runs / "test-model" / "other" / "branch" / "status.json"
+        self.dump(branch, {"retry_of": first})
+        with self.assertRaisesRegex(ValueError, "branch"):
+            self.build(out="branch")
+        branch.unlink()
+        branch.parent.rmdir()
+
+        # Ambiguous timing cannot choose a winner.
+        status["finished_at"] = 35
+        self.dump(status_path, status)
+        profile["inputs"]["artifacts"]["status.json"] = sha256(status_path)
+        self.dump(profile_path, profile)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            self.build(out="overlap")
+        status.pop("finished_at")
+        self.dump(status_path, status)
+        profile["inputs"]["artifacts"]["status.json"] = sha256(status_path)
+        self.dump(profile_path, profile)
+        with self.assertRaisesRegex(ValueError, "chronological order"):
+            self.build(out="missing-time")
+
     def test_queue_full_retry_record_preserves_multi_failure_chain(self):
         self.config["policies"] = {"attempt_selection": "independent_repetitions_infrastructure_reruns", "plan": {"test-model": [{"repetition": 3}]}, "linked_campaigns": []}
         original, first, directory, proof = self.add_infrastructure_retry()
@@ -556,6 +611,13 @@ class RunsBuilderTests(unittest.TestCase):
             "input_usd_per_m": 1.5, "cached_input_usd_per_m": 0.075,
             "output_usd_per_m": 7.5, "source_url": source,
         })
+
+    def test_amazon_ergo_maker_price_is_public(self):
+        price = {"id": "ergo-1.0", "maker": "Amazon", "input_usd_per_m": 1,
+                 "cached_input_usd_per_m": 0.03, "output_usd_per_m": 3,
+                 "cache_write_usd_per_m": 1.25, "source_url": "https://aws.amazon.com/products/ergo/pricing/"}
+        self.assertEqual(builder.public_price(price), {key: value for key, value in price.items()
+                                                      if key not in ("id", "maker")})
 
     def test_new_attempt_uses_existing_model_metadata(self):
         self.identities.clear()
