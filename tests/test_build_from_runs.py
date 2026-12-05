@@ -106,6 +106,41 @@ class RunsBuilderTests(unittest.TestCase):
         self.assertEqual(third["score"], 95.0)
         self.assertEqual(len(third["provenance"]["superseded_attempts"]), 2)
 
+    def test_queue_full_retry_record_preserves_multi_failure_chain(self):
+        self.config["policies"] = {"attempt_selection": "independent_repetitions_infrastructure_reruns", "plan": {"test-model": [{"repetition": 3}]}, "linked_campaigns": []}
+        original, first, directory, proof = self.add_infrastructure_retry()
+        status_path = directory / "status.json"
+        status = json.loads(status_path.read_text())
+        status.update(status="QUOTA_ERROR", eligible=False, failure_category="QUOTA")
+        self.dump(status_path, status)
+        profile_path = directory / "profile.json"
+        profile = json.loads(profile_path.read_text())
+        profile.update(status="QUOTA_ERROR", eligible=False, evaluation_status="ineligible", run_failure_category="QUOTA")
+        profile["inputs"]["artifacts"]["status.json"] = sha256(status_path)
+        self.dump(profile_path, profile)
+        last = original + "-retry-2"
+        other = self.runs / "test-model" / "other" / "2026-01-02-retry"
+        distinct_xm = self.root / "retry-2.xm"
+        distinct_xm.write_bytes(b"independent synthetic retry")
+        self.make_attempt(3, 9.5, directory=other, status={"attempt_id": last, "retry_of": first},
+            identity={"attempt_id": last, "slot": "other", "path": "other/" + other.name}, xm=distinct_xm)
+        self.dump(other / "campaign.json", {"campaign": self.config, "sha256": digest(self.config)})
+        self.dump(self.runs / "test-model" / f"retry-{last}.json",
+                  {"campaign_sha256": digest(self.config), "attempt_id": last, "model_id": "test-model", "repetition": 3, "kind": "retry", "retry_of": first, "retry_of_campaign_id": self.config["campaign_id"]})
+        self.write_site()
+        third = next(item for item in self.build()["runs"] if item["provenance"]["attempt_ordinal"] == 3)
+        self.assertEqual(third["score"], 95.0)
+        self.assertEqual(len(third["provenance"]["superseded_attempts"]), 2)
+        record_path = self.runs / "test-model" / f"retry-{last}.json"
+        record = json.loads(record_path.read_text())
+        for field, value in (("model_id", "other"), ("repetition", 1),
+                             ("kind", "continuation"), ("retry_of_campaign_id", "other")):
+            with self.subTest(field=field):
+                self.dump(record_path, {**record, field: value})
+                with self.assertRaisesRegex(ValueError, "retry differs"):
+                    self.build(out="tampered-" + field)
+        self.dump(record_path, record)
+
     def test_retry_does_not_replace_a_scored_original(self):
         self.add_infrastructure_retry(original_success=True)
         data = self.build()

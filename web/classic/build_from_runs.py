@@ -189,18 +189,22 @@ def resolve_infrastructure_retry(directory: Path, row: dict, config: dict, campa
                 continue  # Historical other/ entries without a retained retry record are not promoted.
             proof = read_json(checked_path(model_root, record.name))
             retry, retry_config, retry_hash = load_attempt(candidate, report_root, retry_ordinal=ordinal)
-            same_campaign = proof == {"campaign_sha256": campaign_hash, "retry_of": row["attempt_id"],
-                                      "attempt_id": attempt_id} and retry_hash == campaign_hash and retry_config == config
+            simple_proof = {"campaign_sha256": campaign_hash, "retry_of": row["attempt_id"],
+                            "attempt_id": attempt_id}
+            policies = retry_config.get("policies") or {}
+            model_id = status.get("model", {}).get("id")
+            plan = [entry for entry in (policies.get("plan") or {}).get(model_id, [])
+                    if entry.get("repetition") == ordinal]
+            queue_proof = {**simple_proof, "model_id": model_id, "repetition": ordinal,
+                           "kind": "continuation" if row["status"] == "RESERVED" else "retry",
+                           "retry_of_campaign_id": config.get("campaign_id")}
+            same_campaign = (retry_hash == campaign_hash and retry_config == config and
+                             (proof == simple_proof or
+                              (policies.get("attempt_selection") == "independent_repetitions_infrastructure_reruns"
+                               and len(plan) == 1 and proof == queue_proof)))
             if not same_campaign:
-                policies = retry_config.get("policies") or {}
-                model_id = status.get("model", {}).get("id")
-                expected = {"campaign_sha256": retry_hash, "attempt_id": attempt_id, "model_id": model_id,
-                            "repetition": ordinal, "kind": "continuation" if row["status"] == "RESERVED" else "retry",
-                            "retry_of": row["attempt_id"],
-                            "retry_of_campaign_id": config.get("campaign_id")}
-                entries = [entry for entry in (policies.get("plan") or {}).get(model_id, [])
-                           if entry.get("repetition") == ordinal]
-                links = ([entries[0].get("origin")] + entries[0].get("reruns", [])) if len(entries) == 1 else []
+                expected = {**queue_proof, "campaign_sha256": retry_hash}
+                links = ([plan[0].get("origin")] + plan[0].get("reruns", [])) if len(plan) == 1 else []
                 last = links[-1] if links else None
                 linked = [item for item in policies.get("linked_campaigns", [])
                           if item.get("campaign_id") == config.get("campaign_id")]
