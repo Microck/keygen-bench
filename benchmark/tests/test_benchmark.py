@@ -21,6 +21,12 @@ import wave
 from benchmark import campaign, run
 
 
+class RetryProvenanceTests(unittest.TestCase):
+    def test_retry_error_source_is_frozen_in_campaign(self):
+        sources = campaign.source_provenance()
+        self.assertEqual(sources["transport_errors.py"], campaign.file_digest(campaign.HERE / "transport_errors.py"))
+
+
 class BenchmarkTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -234,6 +240,16 @@ class BenchmarkTests(unittest.TestCase):
         self.proof_path.write_text(json.dumps(self.proof))
         self.model["readiness"]["evidence"]["artifact_sha256"] = campaign.file_digest(self.proof_path)
         with self.assertRaisesRegex(ValueError, "transmitted settings|reasoning control"):
+            self.compile()
+
+    def test_blocked_response_identity_mismatch_still_fails_readiness(self):
+        blocked = copy.deepcopy(self.proof["transport"][0])
+        self.proof["transport"] = [blocked, {"event": "response", "identity_status": "identity_mismatch"},
+                                   {"event": "content_filter_block", "send": 1, "form": "stop_reason"},
+                                   *self.proof["transport"]]
+        self.proof_path.write_text(json.dumps(self.proof))
+        self.model["readiness"]["evidence"]["artifact_sha256"] = campaign.file_digest(self.proof_path)
+        with self.assertRaisesRegex(ValueError, "recorded native request/response"):
             self.compile()
 
     def test_recovered_readiness_checks_failed_sends_without_counting_them_as_turns(self):
