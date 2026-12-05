@@ -2,6 +2,7 @@
 // which a run was archived. They are not model release dates or verified first
 // website addition dates. Unknown models remain in the undated group.
 export const MODEL_HISTORY = [
+  { date: "2026-12-03", kind: "repository", commits: ["943111834428"], keys: ["inkling-2-small", "muse-spark-open"], note: "Run archives added; publication date may differ" },
   { date: "2026-11-26", kind: "repository", commits: ["06cacb6b81e2"], keys: ["glm-5.4"], note: "Run archive added; publication date may differ" },
   { date: "2026-11-24", kind: "repository", commits: ["7ecdd809e534"], keys: ["gpt-6.2-astra-pro"], note: "Run archive added; publication date may differ" },
   { date: "2026-11-24", kind: "repository", commits: ["8c7498f6b1bb"], keys: ["gpt-6.2-sol-pro"], note: "Run archive added; publication date may differ" },

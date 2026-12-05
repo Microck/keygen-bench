@@ -7,6 +7,8 @@ record source PR merges, snapshots, or repository archive evidence. Snapshot and
 archive dates establish presence, not first website addition. Unknown models
 remain in the undated group. Keep evidence and tests current when editing history.
 
+Reviewed historical community bundles use source hashes pinned in `publication-policy.json` by their approved manifest hash. Only source hashes may differ from the current intake contract. The bundle inventory and all other validation remain required; new submissions use the current contract.
+
 ## Design and historical results
 
 The hosted FT2 interface is the main design. Maintain it here; updating campaign data does not authorize a redesign. Legacy and current results should use this same frontend with distinct cohort labels and provenance.
@@ -157,6 +159,8 @@ Rebuild the additions with `build_spend.py` and add their recorded bounds to
 the historical bounds, without treating the snapshot as raw attempt records.
 
 GLM-5.4 uses the official API list rates published on 2026-12-02 to estimate recorded usage. The Coding Plan subscription charge remains unknown. The quota-interrupted response remains missing usage and is not treated as free.
+
+The Inkling 2 Small and Muse Spark Open additions include their three attempts and readiness pilots. Inkling receipts omit some cache-read splits, so recorded costs use conservative bounds rather than assuming zero cached tokens.
 
 The Vibe addition uses `data/site/vibe-spend-usage.json` for the 19 physical attempts, eight readiness pilots and three queue probes. Missing response usage and cache splits stay unknown or bounded, not free. These are hosted list estimates, not subscription charges.
 
@@ -374,7 +378,7 @@ To include other attempts, including failed or unpublished ones, prepare a local
 
 - `id`: a nonempty attempt ID unique across all supplied files. Use a campaign-qualified ID if ordinals repeat. Duplicate IDs are rejected rather than guessed to be copies.
 - `model`: the public model ID matching the pricing table.
-- `totals`: an object with nonnegative integer `prompt_tokens`, `cached_tokens`, and `completion_tokens`, or `null` when usage is unknown. Prompt tokens include fresh input, cached reads and cache writes; completion tokens include billed reasoning output. Optional `cache_write_tokens` and `cache_write_1h_tokens` distinguish write durations. Cached reads and writes together cannot exceed prompt tokens.
+- `totals`: an object with nonnegative integer `prompt_tokens` and `completion_tokens`, and an optional nonnegative integer `cached_tokens`, or `null` when usage is unknown. Omit `cached_tokens` when the cache-read split is unknown; never substitute zero. For per-request usage, the aggregate cache count must be omitted if any recorded request lacks it. Prompt tokens include fresh input, cached reads and cache writes; completion tokens include billed reasoning output. Optional `cache_write_tokens` and `cache_write_1h_tokens` distinguish write durations. Cached reads and writes together cannot exceed prompt tokens.
 - `requests`: an optional nonempty array of per-response usage objects or `null` entries for responses with missing usage. Its recorded counts must sum exactly to `totals`.
 - `usage_complete`: an optional boolean. Set it to `false` if the totals describe only the observed portion of an attempt; missing response usage also makes the attempt incomplete.
 

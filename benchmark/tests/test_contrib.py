@@ -80,6 +80,50 @@ class ContribTests(unittest.TestCase):
         validator.write_json(path, value)
         self.reseal()
 
+    def test_historical_sources_require_exact_pins(self):
+        manifest_path = self.bundle / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        environment = manifest['environment']
+        old_sources = dict(environment['contract']['sources'])
+        old_sources['run.py'] = 'a' * 64
+        environment['contract']['sources'] = old_sources
+        for attempt in validator.ATTEMPTS:
+            validator.write_json(self.bundle / attempt / 'environment.json', environment)
+        validator.seal(self.bundle, manifest)
+        with self.assertRaisesRegex(ValueError, 'Frozen prompt'):
+            validator.validate(self.bundle)
+        validator.validate(self.bundle, historical_sources=old_sources)
+        with self.assertRaisesRegex(ValueError, 'Frozen prompt'):
+            validator.validate(self.bundle, historical_sources={**old_sources, 'run.py': 'b' * 64})
+        environment['contract']['limits']['turns'] = -1
+        for attempt in validator.ATTEMPTS:
+            validator.write_json(self.bundle / attempt / 'environment.json', environment)
+        validator.seal(self.bundle, manifest)
+        with self.assertRaisesRegex(ValueError, 'Frozen prompt'):
+            validator.validate(self.bundle, historical_sources=old_sources)
+        environment['contract']['limits'] = validator.contract()['limits']
+        for attempt in validator.ATTEMPTS:
+            validator.write_json(self.bundle / attempt / 'environment.json', environment)
+        validator.seal(self.bundle, manifest)
+        (self.bundle / 'attempt-1' / 'trajectory.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            validator.validate(self.bundle, historical_sources=old_sources)
+
+    def test_historical_policy_rejects_unapproved_manifest(self):
+        root = Path(__file__).resolve().parents[2]
+        sys.path.insert(0, str(root / 'web/classic'))
+        from build_from_runs import build_from_runs
+        with tempfile.TemporaryDirectory() as temporary:
+            stage = Path(temporary)
+            shutil.copytree(root / 'data/site', stage / 'site')
+            policy_path = stage / 'site/publication-policy.json'
+            policy = json.loads(policy_path.read_text())
+            policy['reviewed_historical_sources']['a' * 64] = {}
+            policy_path.write_text(json.dumps(policy))
+            with self.assertRaisesRegex(ValueError, 'Historical source pins require an approved ranked bundle'):
+                build_from_runs(root / 'runs', stage / 'out', root / 'data/listener-v1-runs.json',
+                                site=stage / 'site', no_media=True)
+
     def test_only_new_or_changed_bundles_are_validated(self):
         root = self.bundle.parent
         base = root / 'base'
