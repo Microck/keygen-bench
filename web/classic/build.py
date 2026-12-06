@@ -50,7 +50,7 @@ PROVIDER_PREFIX = r"^(devin/|go-|vercel-[a-z]+/)"
 PUBLIC_PRICE_HOSTS = (  # reviewed maker pricing and explicitly supported provider catalogs
     "developers.openai.com", "openai.com", "platform.claude.com", "ai.google.dev", "blog.google", "docs.x.ai", "api-docs.deepseek.com",
     "docs.z.ai", "platform.kimi.ai", "alibabacloud.com", "mimo.mi.com", "platform.minimax.io", "minimax.io",
-    "dev.meta.ai", "docs.mistral.ai", "docs.devin.ai", "tencentcloud.com",
+    "dev.meta.ai", "docs.mistral.ai", "docs.devin.ai", "tencentcloud.com", "aws.amazon.com",
     "longcat.chat", "cohere.com", "api.inceptionlabs.ai", "platform.stepfun.ai", "docs.arcee.ai",
     # API prices where the maker publishes none: OpenRouter's API and OpenCode Go (free models).
     "openrouter.ai", "opencode.ai", "tokenfactory.nebius.com", "baseten.co",
