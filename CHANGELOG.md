@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Qwen4 35B A3B results and recorded API usage, including three linked infrastructure retries.
+
 - Add Nemotron 3.5 Super VL benchmark attempts and recorded API usage.
 
 - Add Muse Ember 1.0 benchmark attempts and recorded API usage.
