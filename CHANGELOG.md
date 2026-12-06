@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Inkling 2 Mini results and recorded API usage, including three original attempts.
+
 - Add Nemotron 3.5 Super VL benchmark attempts and recorded API usage.
 
 - Add Muse Ember 1.0 benchmark attempts and recorded API usage.

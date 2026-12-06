@@ -53,7 +53,7 @@ PUBLIC_PRICE_HOSTS = (  # reviewed maker pricing and explicitly supported provid
     "dev.meta.ai", "docs.mistral.ai", "docs.devin.ai", "tencentcloud.com", "aws.amazon.com",
     "longcat.chat", "cohere.com", "api.inceptionlabs.ai", "platform.stepfun.ai", "docs.arcee.ai",
     # API prices where the maker publishes none: OpenRouter's API and OpenCode Go (free models).
-    "openrouter.ai", "opencode.ai", "tokenfactory.nebius.com", "baseten.co",
+    "openrouter.ai", "opencode.ai", "tokenfactory.nebius.com", "baseten.co", "tinker-docs.thinkingmachines.ai",
 )
 
 

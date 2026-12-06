@@ -619,6 +619,14 @@ class RunsBuilderTests(unittest.TestCase):
         self.assertEqual(builder.public_price(price), {key: value for key, value in price.items()
                                                       if key not in ("id", "maker")})
 
+    def test_inkling_mini_tinker_sampling_price_is_public(self):
+        price = {"id": "inkling-2-mini", "maker": "Thinking Machines Lab",
+                 "input_usd_per_m": 0.15, "cached_input_usd_per_m": 0.015,
+                 "output_usd_per_m": 0.50,
+                 "source_url": "https://tinker-docs.thinkingmachines.ai/tinker/models/models_and_pricing/"}
+        self.assertEqual(builder.public_price(price), {key: value for key, value in price.items()
+                                                      if key not in ("id", "maker")})
+
     def test_new_attempt_uses_existing_model_metadata(self):
         self.identities.clear()
         self.write_site()
