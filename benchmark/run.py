@@ -35,6 +35,7 @@ from native_models import (build_model, audit_messages, redact_credentials, clas
                            TRANSPORT_RETRY_DELAYS_SECONDS, route_policy, CONTENT_FILTER_PROVIDERS,
                            UPSTREAM_WAIT_PROVIDERS, route_probe_headers)
 import campaign
+from transport_errors import RetryableResponseError
 
 MINI_VERSION = "2.4.6"
 FINISH = "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
@@ -501,7 +502,7 @@ def backoff_transport_errors(native, config: dict, sleep=time.sleep, *, provider
     retries = config["native"]["retries"]
     legacy_retryable = (litellm.Timeout, litellm.APIConnectionError, litellm.InternalServerError,
                         litellm.ServiceUnavailableError, litellm.BadGatewayError)
-    retryable = (*legacy_retryable, openai.APIConnectionError, openai.InternalServerError, httpx.ReadError,
+    retryable = (*legacy_retryable, RetryableResponseError, openai.APIConnectionError, openai.InternalServerError, httpx.ReadError,
                  httpx.RemoteProtocolError, httpx.TimeoutException)
 
     def query(messages, **kwargs):
@@ -518,6 +519,8 @@ def backoff_transport_errors(native, config: dict, sleep=time.sleep, *, provider
                             and UPSTREAM_UNAVAILABLE_MARKER in str(exc).lower())
                         or attempt == retries):
                     raise
+                if isinstance(exc, RetryableResponseError):
+                    exc.record_retry()
                 sleep(TRANSPORT_RETRY_DELAYS_SECONDS[attempt])
 
     native._query = query
@@ -644,6 +647,9 @@ def summarize(run_dir: Path, model: dict | None = None, *, interrupted=False) ->
         expected_settings = {**expected_settings, "stream": True}
     if transport.exists():
         callbacks = []
+        response_retry_pending = False
+        retry_candidates = []
+        audit_records = []
         # mini never retries, so a request that follows an unanswered request is the controller's
         # transport retry; each send fires the SDK's pre-call hook again.
         unanswered = False
@@ -653,12 +659,19 @@ def summarize(run_dir: Path, model: dict | None = None, *, interrupted=False) ->
             except json.JSONDecodeError:
                 totals["in_flight_usage_unknown"] = True
                 continue
+            audit_records.append(record)
             requested += record.get("event") == "request"
             if record.get("event") == "request":
+                if response_retry_pending:
+                    retry_candidates.append(len(callbacks) - 1)
+                    response_retry_pending = False
+                    totals["transport_retries"] += 1
                 totals["transport_retries"] += unanswered
                 unanswered = True
                 settings = record.get("settings") or {}
                 totals["settings_mismatch"] |= any(settings.get(key) != value for key, value in expected_settings.items())
+            if record.get("event") == "response_retry":
+                response_retry_pending = bool(callbacks and callbacks[-1].get("identity_status") == "gateway_error")
             if record.get("event") == "stream_error":
                 totals["failed_requests"] += 1
             if record.get("event") == "content_filter_block":
@@ -672,9 +685,19 @@ def summarize(run_dir: Path, model: dict | None = None, *, interrupted=False) ->
             if record.get("event") == "response":
                 unanswered = False
                 callbacks.append(record)
+                if record.get("identity_status") == "identity_match" and retry_candidates:
+                    for index in retry_candidates:
+                        callbacks[index] = {**callbacks[index], "_retried": True}
+                    retry_candidates.clear()
                 if record.get("latency_seconds") is not None:
                     totals["model_seconds"] += record["latency_seconds"]
                     timed += 1
+        if any(record.get("event") == "response_retry" for record in audit_records):
+            try:
+                campaign.unblocked_exchanges(audit_records)
+            except ValueError:
+                totals["settings_mismatch"] = True
+                callbacks = [{key: value for key, value in item.items() if key != "_retried"} for item in callbacks]
         if len(callbacks) > len(records):
             records = callbacks
     totals["requests"] = max(len(records), requested, trajectory.get("info", {}).get("model_stats", {}).get("api_calls", 0))
@@ -685,7 +708,7 @@ def summarize(run_dir: Path, model: dict | None = None, *, interrupted=False) ->
     for record in records:
         usage = record.get("usage") or {}
         status = record.get("identity_status")
-        totals["gateway_error"] = totals.get("gateway_error", False) or status == "gateway_error"
+        totals["gateway_error"] = totals.get("gateway_error", False) or (status == "gateway_error" and not record.get("_retried"))
         totals["usage_unknown"] += not bool(usage)
         totals["failed_requests"] += status == "gateway_error"
         totals["identity_mismatch"] |= status == "identity_mismatch"

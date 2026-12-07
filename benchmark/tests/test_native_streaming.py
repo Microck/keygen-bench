@@ -4,6 +4,9 @@ from __future__ import annotations
 import json
 import os
 import signal
+import select
+import socketserver
+import ssl
 import socket
 import subprocess
 import sys
@@ -41,7 +44,7 @@ def event(kind, **fields):
 
 
 @contextmanager
-def endpoint(modes):
+def endpoint(modes, *, openrouter=False):
     """A real SSE endpoint, including real broken chunked framing and cancellation."""
     seen, closed = [], threading.Event()
 
@@ -80,15 +83,26 @@ def endpoint(modes):
                 self.end_headers()
                 self.wfile.write(body)
                 return
-            if mode in {"failed429", "failed500", "failedquota500", "failed400"}:
-                raw.update(status="failed", output=[], error={"code": "rate_limit_exceeded" if mode == "failed429" else "invalid_prompt" if mode == "failed400" else "server_error",
-                                                             "message": "usage limit exceeded" if mode in {"failed429", "failedquota500"} else "server failed"})
+            if mode in {"failed429", "failed500", "failedquota500", "failedauth500", "failedempty500", "failedmetadata500", "failedtypeauth500", "failedtypequota500", "failedtypeunknown500", "faileduntyped500", "failedunknown", "failed400"}:
+                raw.update(status="failed", output=[], error={"code": "rate_limit_exceeded" if mode == "failed429" else "invalid_prompt" if mode == "failed400" else "unknown" if mode == "failedunknown" else "server_error",
+                                                             "message": "usage limit exceeded" if mode in {"failed429", "failedquota500"} else "invalid API key" if mode == "failedauth500" else "" if mode == "failedempty500" else "internal server error"})
+                if mode == "failed500":
+                    raw["error_type"] = "server"
+                if mode == "failedmetadata500":
+                    raw["error_type"] = "server"
+                    raw["error"]["metadata"] = {"limit_source": "openrouter_credits"}
+                if mode in {"failedtypeauth500", "failedtypequota500", "failedtypeunknown500"}:
+                    raw["error_type"] = {"failedtypeauth500": "authentication",
+                                         "failedtypequota500": "rate_limit_exceeded",
+                                         "failedtypeunknown500": "new_provider_type"}[mode]
                 terminal = "response.failed"
             elif mode == "incomplete":
                 raw.update(status="incomplete", output=[], incomplete_details={"reason": "max_output_tokens"})
                 terminal = "response.incomplete"
-            elif mode == "cancelled":
+            elif mode in {"cancelled", "cancelledserver"}:
                 raw.update(status="cancelled", output=[])
+                if mode == "cancelledserver":
+                    raw.update(error={"code": "server_error", "message": "internal server error"}, error_type="server")
                 terminal = "response.incomplete"
             elif mode == "mismatch":
                 raw["model"] = "different-model"
@@ -143,7 +157,11 @@ def endpoint(modes):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_port}/v1", seen, closed
+        if openrouter:
+            with openrouter_proxy(server.server_port) as (proxy_url, ca_path):
+                yield ("https://openrouter.ai/api/v1", proxy_url, ca_path), seen, closed
+        else:
+            yield f"http://127.0.0.1:{server.server_port}/v1", seen, closed
     finally:
         server.shutdown()
         server.server_close()
@@ -151,19 +169,77 @@ def endpoint(modes):
 
 
 @contextmanager
+def openrouter_proxy(port):
+    """Serve the synthetic provider over TLS with its real route identity."""
+    with tempfile.TemporaryDirectory() as temporary:
+        cert, key = Path(temporary) / "fixture.crt", Path(temporary) / "fixture.key"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                        "-keyout", str(key), "-out", str(cert), "-days", "1",
+                        "-subj", "/CN=openrouter.ai", "-addext", "subjectAltName=DNS:openrouter.ai"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+
+        class Proxy(socketserver.BaseRequestHandler):
+            def handle(self):
+                request = b""
+                while b"\r\n\r\n" not in request and len(request) < 8192:
+                    chunk = self.request.recv(4096)
+                    if not chunk:
+                        return
+                    request += chunk
+                if request.split(b"\r\n", 1)[0] != b"CONNECT openrouter.ai:443 HTTP/1.1":
+                    return
+                self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                with context.wrap_socket(self.request, server_side=True) as client:
+                    with socket.create_connection(("127.0.0.1", port), timeout=5) as target:
+                        while True:
+                            readable, _, _ = select.select([client, target], [], [], 5)
+                            if not readable:
+                                return
+                            for source in readable:
+                                try:
+                                    chunk = source.recv(65536)
+                                    if not chunk:
+                                        return
+                                    (target if source is client else client).sendall(chunk)
+                                except (OSError, ssl.SSLError):
+                                    return
+
+        class Server(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        proxy = Server(("127.0.0.1", 0), Proxy)
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{proxy.server_address[1]}", str(cert)
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join()
+
+
+@contextmanager
 def worker(root, base):
     """Use the production credential boundary and a genuinely isolated environment."""
     saved = dict(os.environ)
+    proxy_url = ca_path = None
+    if isinstance(base, tuple):
+        base, proxy_url, ca_path = base
     home = root / "home"
     mini = home / "mini"
     mini.mkdir(parents=True)
     spec = {"id": "stream-test", "model": "gpt-5.5", "response_model": "gpt-5.5",
-            "provider": "codex_oauth", "api": "responses", "base_url": base,
+            "provider": "custom" if proxy_url else "codex_oauth", "api": "responses", "base_url": base,
             "api_key_env": "SYNTHETIC_KEY", "generation": {"max_output_tokens": 4096},
             "tier": {"level": "none-available", "reasoning": {}, "spec_sha256": "0" * 64}}
     try:
         os.environ.clear()
         os.environ["SYNTHETIC_KEY"] = "fixture-credential"
+        if proxy_url:
+            os.environ.update(HTTPS_PROXY=proxy_url, SSL_CERT_FILE=ca_path)
         os.environ.update(native.credential_env(CONFIG, spec))
         os.environ.update(HOME=str(home), MSWEA_GLOBAL_CONFIG_DIR=str(mini), MSWEA_SILENT_STARTUP="1")
         model = native.build_probe_model(CONFIG, spec, root)
@@ -349,12 +425,162 @@ class NativeStreamingTests(unittest.TestCase):
                 self.assertEqual(len(seen), 3)
                 self.assertEqual(run.summarize(root, spec)["usage_unknown"], 3)
 
+    def test_ambiguous_server_error_messages_are_not_retryable(self):
+        for message in ("rate limit exceeded", "insufficient_quota", "payment required 402", "budget exceeded",
+                        "server failed", "internal server error: insufficient quota", "invalid model", ""):
+            with self.subTest(message=message):
+                self.assertFalse(native.terminal_retry_eligible({"code": "server_error", "message": message}, "server", "https://openrouter.ai/api/v1"))
+
+    def test_generic_server_error_with_provider_metadata_is_ambiguous(self):
+        error = {"code": "server_error", "message": "internal server error",
+                 "metadata": {"limit_source": "openrouter_credits"}}
+        self.assertFalse(native.terminal_retry_eligible(error, "server", "https://openrouter.ai/api/v1"))
+
+    def test_terminal_retry_requires_official_openrouter_route(self):
+        error = {"code": "server_error", "message": "internal server error"}
+        self.assertTrue(native.terminal_retry_eligible(error, "server", "https://openrouter.ai/api/v1"))
+        for base in ("http://openrouter.ai/api/v1", "https://example.com/api/v1",
+                     "https://openrouter.ai.evil.test/api/v1", "https://openrouter.ai/api/v2",
+                     "https://openrouter.ai:8443/api/v1", None):
+            with self.subTest(base=base):
+                self.assertFalse(native.terminal_retry_eligible(error, "server", base))
+
+    def test_terminal_server_error_retries_without_losing_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary, endpoint(["failed500", "complete"], openrouter=True) as (base, seen, _):
+            root = Path(temporary)
+            with worker(root, base) as (model, spec):
+                waits = []
+                run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
+                message = model.query(MESSAGES)
+                self.assertEqual((len(seen), waits), (2, [15]))
+                self.assertEqual(seen[0], seen[1])
+                self.assertEqual(len(message["extra"]["actions"]), 2)
+                self.assertFalse((root / "executed").exists())
+                records = self.records(root)
+                receipts = [row for row in records if row["event"] == "response"]
+                self.assertEqual(len(receipts), 2)
+                self.assertEqual(receipts[0]["provider_receipt"]["usage"]["total_tokens"], 18)
+                self.assertEqual(receipts[0]["provider_error_code"], "server_error")
+                self.assertIs(receipts[0]["provider_retry_eligible"], True)
+                self.assertEqual([row["event"] for row in campaign.unblocked_exchanges(records)], ["request", "response"])
+                totals = run.summarize(root, spec)
+                self.assertEqual((totals["requests"], totals["failed_requests"], totals["transport_retries"]), (2, 1, 1))
+                self.assertFalse(totals["gateway_error"])
+                self.assertEqual(totals["prompt_tokens"], 22)
+
+    def test_terminal_retry_rejects_mismatched_and_incomplete_audits(self):
+        request = {"event": "request", "model": "model", "input_sha256": "input", "tools_sha256": "tools", "settings": {"stream": True}}
+        failed = {"event": "response", "identity_status": "gateway_error", "provider_error_code": "server_error", "response_model": "model", "expected_response_model": "model", "provider_retry_eligible": True}
+        marker = {"event": "response_retry"}
+        with self.assertRaises(ValueError):
+            campaign.unblocked_exchanges([request, failed, marker])
+        with self.assertRaises(ValueError):
+            campaign.unblocked_exchanges([request, failed, marker, {**request, "input_sha256": "changed"}])
+        with self.assertRaises(ValueError):
+            campaign.unblocked_exchanges([request, {"event": "response", "identity_status": "identity_match"}, marker])
+        with self.assertRaises(ValueError):
+            campaign.unblocked_exchanges([request, {**failed, "response_model": "different"}, marker, request])
+        with self.assertRaises(ValueError):
+            campaign.unblocked_exchanges([request, {**failed, "provider_error_code": "insufficient_quota"}, marker, request])
+        with self.assertRaises(ValueError):
+            campaign.unblocked_exchanges([request, {**failed, "provider_retry_eligible": False}, marker, request])
+        with self.assertRaises(ValueError):
+            campaign.unblocked_exchanges([request, {key: value for key, value in failed.items() if key != "provider_retry_eligible"}, marker, request])
+
+    def test_cancelled_terminal_retry_remains_failed(self):
+        def cancel(_seconds):
+            raise RuntimeError("cancelled during backoff")
+
+        with tempfile.TemporaryDirectory() as temporary, endpoint(["failed500"], openrouter=True) as (base, seen, _):
+            root = Path(temporary)
+            with worker(root, base) as (model, spec):
+                run.backoff_transport_errors(model, CONFIG, sleep=cancel, provider="custom")
+                with self.assertRaisesRegex(RuntimeError, "cancelled during backoff"):
+                    model.query(MESSAGES)
+                self.assertEqual(len(seen), 1)
+                totals = run.summarize(root, spec)
+                self.assertTrue(totals["gateway_error"])
+                self.assertEqual(totals["failed_requests"], 1)
+
+    def test_multiple_terminal_retries_preserve_receipts(self):
+        with tempfile.TemporaryDirectory() as temporary, endpoint(["failed500", "failed500", "complete"], openrouter=True) as (base, seen, _):
+            root = Path(temporary)
+            with worker(root, base) as (model, spec):
+                waits = []
+                run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
+                model.query(MESSAGES)
+                self.assertEqual(waits, [15, 30])
+                self.assertTrue(all(payload == seen[0] for payload in seen))
+                totals = run.summarize(root, spec)
+                self.assertFalse(totals["gateway_error"])
+                self.assertEqual((totals["requests"], totals["failed_requests"], totals["prompt_tokens"]), (3, 2, 33))
+
+    def test_tampered_retry_stays_failed_in_summary(self):
+        with tempfile.TemporaryDirectory() as temporary, endpoint(["failed500", "complete"], openrouter=True) as (base, seen, _):
+            root = Path(temporary)
+            with worker(root, base) as (model, spec):
+                run.backoff_transport_errors(model, CONFIG, sleep=lambda _: None, provider="custom")
+                model.query(MESSAGES)
+                path = root / "transport.jsonl"
+                records = self.records(root)
+                requests = [r for r in records if r.get("event") == "request"]
+                requests[1]["input_sha256"] = "tampered"
+                path.write_text("".join(json.dumps(r) + "\n" for r in records))
+                totals = run.summarize(root, spec)
+                self.assertTrue(totals["settings_mismatch"])
+                self.assertTrue(totals["gateway_error"])
+
+    def test_real_auth_and_quota_receipts_cannot_be_forged_as_retry(self):
+        for mode in ("failedauth500", "failedquota500"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary, endpoint([mode], openrouter=True) as (base, seen, _):
+                root = Path(temporary)
+                with worker(root, base) as (model, spec):
+                    run.backoff_transport_errors(model, CONFIG, sleep=lambda _: None, provider="custom")
+                    with self.assertRaises(Exception):
+                        model.query(MESSAGES)
+                    records = self.records(root)
+                    request = next(row for row in records if row.get("event") == "request")
+                    receipt = next(row for row in records if row.get("event") == "response")
+                    self.assertIs(receipt["provider_retry_eligible"], False)
+                    records.extend([{"event": "response_retry"}, request,
+                                    {**receipt, "identity_status": "identity_match"}])
+                    (root / "transport.jsonl").write_text("".join(json.dumps(row) + "\n" for row in records))
+                    totals = run.summarize(root, spec)
+                    self.assertTrue(totals["gateway_error"])
+                    self.assertTrue(totals["settings_mismatch"])
+
+    def test_prior_identity_mismatch_remains_failed_after_later_recovery(self):
+        with tempfile.TemporaryDirectory() as temporary, endpoint(["mismatch", "failed500", "complete"], openrouter=True) as (base, seen, _):
+            root = Path(temporary)
+            with worker(root, base) as (model, spec):
+                run.backoff_transport_errors(model, CONFIG, sleep=lambda _: None, provider="custom")
+                model.query(MESSAGES)
+                model.query(MESSAGES)
+                self.assertEqual(len(seen), 3)
+                totals = run.summarize(root, spec)
+                self.assertTrue(totals["identity_mismatch"])
+                self.assertFalse(totals["gateway_error"])
+
+    def test_terminal_server_error_exhausts_retry_budget(self):
+        with tempfile.TemporaryDirectory() as temporary, endpoint(["failed500"], openrouter=True) as (base, seen, _):
+            root = Path(temporary)
+            with worker(root, base) as (model, spec):
+                waits = []
+                run.backoff_transport_errors(model, CONFIG, sleep=waits.append, provider="custom")
+                with self.assertRaises(Exception):
+                    model.query(MESSAGES)
+                self.assertEqual((len(seen), waits), (3, [15, 30]))
+                self.assertTrue(all(payload == seen[0] for payload in seen))
+                totals = run.summarize(root, spec)
+                self.assertEqual((totals["requests"], totals["failed_requests"], totals["transport_retries"]), (3, 3, 2))
+                self.assertTrue(totals["gateway_error"])
+
     def test_quota_and_terminal_failures_do_not_retry(self):
         for mode, category in (("failed429", "quota_or_rate_limit"), ("error429", "quota_or_rate_limit"),
                                ("nested429", "quota_or_rate_limit"), ("errorquota", "quota_or_rate_limit"),
-                               ("failed500", "gateway_error"), ("failedquota500", "quota_or_rate_limit"),
-                               ("failed400", "gateway_error"), ("cancelled", "gateway_error")):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary, endpoint([mode]) as (base, seen, _):
+                               ("failedquota500", "quota_or_rate_limit"),
+                               ("failedmetadata500", "gateway_error"), ("failedtypeauth500", "gateway_error"), ("failedtypequota500", "gateway_error"), ("failedtypeunknown500", "gateway_error"), ("faileduntyped500", "gateway_error"), ("cancelledserver", "gateway_error"), ("failed400", "gateway_error"), ("failedauth500", "gateway_error"), ("failedempty500", "gateway_error"), ("failedunknown", "gateway_error"), ("cancelled", "gateway_error")):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary, endpoint([mode], openrouter=True) as (base, seen, _):
                 root = Path(temporary)
                 with worker(root, base) as (model, spec):
                     waits = []
@@ -367,6 +593,7 @@ class NativeStreamingTests(unittest.TestCase):
                     if mode not in {"error429", "nested429", "errorquota"}:
                         receipts = [row for row in self.records(root) if row["event"] == "response"]
                         self.assertEqual(len(receipts), 1)
+                        self.assertIs(receipts[0]["provider_retry_eligible"], False)
                         self.assertEqual(receipts[0]["provider_receipt"]["provider_metadata"]["gateway"]["cost"], "0.0123")
                     self.assertFalse((root / "executed").exists())
 

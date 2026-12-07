@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+from transport_errors import RetryableResponseError
 
 LITELLM_VERSION = "1.102.1"
 @dataclass(frozen=True)
@@ -838,6 +839,25 @@ def classify_error(error: Exception, run_dir: Path | None = None) -> str:
     return "infrastructure_error"
 
 
+def terminal_retry_eligible(error: dict | None, error_type: str | None = None, base_url: str | None = None) -> bool:
+    """Classify a terminal provider error without persisting its potentially secret message."""
+    if base_url != "https://openrouter.ai/api/v1":
+        return False
+    if error_type not in {"server", "provider_overloaded", "provider_unavailable", "timeout"}:
+        return False
+    if not isinstance(error, dict) or error.get("code") != "server_error":
+        return False
+    if any(value is not None for key, value in error.items() if key not in {"code", "message"}):
+        return False
+    message = error.get("message")
+    # Only exact generic upstream-failure messages are classified; arbitrary
+    # server_error messages can encode quota or permanent provider failures.
+    return isinstance(message, str) and message.strip().lower() in {
+        "internal server error", "service unavailable", "bad gateway",
+    }
+
+
+
 def build_model(config: dict, model: dict, run_dir: Path):
     """Construct a production model only after verified native qualification."""
     effective = validate_model(config, model)
@@ -930,6 +950,12 @@ def _construct_model(config: dict, model: dict, run_dir: Path, effective: dict):
             record = {**_response_audit(raw, model), "event": "response"}
             if model["api"] == "responses":
                 record["provider_receipt"] = {key: raw[key] for key in ("usage", "provider_metadata") if key in raw}
+                error = raw.get("error")
+                code = error.get("code") if isinstance(error, dict) else None
+                if raw.get("status") not in {"completed", "incomplete"}:
+                    record["provider_retry_eligible"] = (raw.get("status") == "failed" and terminal_retry_eligible(error, raw.get("error_type"), model.get("base_url")))
+                if isinstance(code, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", code):
+                    record["provider_error_code"] = code
             if seconds is not None and math.isfinite(seconds) and seconds >= 0:
                 record["latency_seconds"] = seconds
             self._write(record)
@@ -997,9 +1023,14 @@ def _construct_model(config: dict, model: dict, run_dir: Path, effective: dict):
                             received += 1
                             if event.type in {"response.completed", "response.incomplete", "response.failed"}:
                                 response = terminal_response = event.response
-                                audit.response(self._serialize_response(response), time.monotonic() - started)
+                                raw = self._serialize_response(response)
+                                audit.response(raw, time.monotonic() - started)
                                 if response.status not in {"completed", "incomplete"}:
                                     error = response.error
+                                    if (response.status == "failed" and error and response.model == model["response_model"]
+                                            and terminal_retry_eligible(raw.get("error"), raw.get("error_type"), model.get("base_url"))):
+                                        raise RetryableResponseError(error.message,
+                                                                     lambda: audit._write({"event": "response_retry"}))
                                     raise openai.APIError(message=error.message if error else "Responses stream ended in a non-success state",
                                                           request=stream.response.request,
                                                           body=error.model_dump() if error else {})
