@@ -341,6 +341,9 @@ each entry contains `release_date` as `YYYY-MM-DD` and `source_url` pointing to
 the maker's release announcement. Models sort newest first within their company.
 Unknown dates sort last, with model-name ties deterministic. Campaign and
 attempt timestamps are not model release dates.
+The web test suite checks that repository metadata has a valid, sourced release
+date for every model, so missing dates cannot silently put a new model last. If
+the date cannot be verified, resolve the evidence rather than inventing one.
 
 The Rankings `Cons.` column sorts by best score minus worst score across at
 least two scored attempts. Its first activation puts the smallest spread first;

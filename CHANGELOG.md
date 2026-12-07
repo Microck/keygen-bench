@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the newest released models first in the model picker and check release metadata in CI.
+
 - Show company logos for Amazon and Zhipu (Z.ai) results.
 
 - Add MiniMax M4 results and recorded API usage, including three original attempts.
