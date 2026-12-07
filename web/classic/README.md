@@ -2,6 +2,8 @@
 
 This is the canonical frontend. It keeps the FT2 tracker, audio playback and looping, rankings with best/first/all-attempt views, scoring explanation, model changelog, and support page. There is no JavaScript build step and no checked-in result dataset.
 
+Company badges use the pixel-art marks in `core/logos.js`. Published company name variants must resolve to the same mark.
+
 The Changelog lists models in the loaded publication. Dates in `core/changelog.js`
 record source PR merges, snapshots, or repository archive evidence. Snapshot and
 archive dates establish presence, not first website addition. Unknown models

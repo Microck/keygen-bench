@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show company logos for Amazon and Zhipu (Z.ai) results.
+
 - Add MiniMax M4 results and recorded API usage, including three original attempts.
 - Add Inkling 2 Mini results and recorded API usage, including three original attempts.
 - Add Qwen4 35B A3B results and recorded API usage, including three linked infrastructure retries.

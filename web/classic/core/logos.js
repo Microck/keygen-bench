@@ -129,6 +129,27 @@ export const LOGOS = {
       "................",
     ],
   },
+  "Amazon": {
+    tile: null, pal: { w: "#FFFFFF", o: "#FF9900" },
+    px: [
+      "................",
+      "................",
+      ".....wwwww......",
+      "...wwwwwwwww....",
+      "...ww.....ww....",
+      "..........ww....",
+      ".....wwwwwww....",
+      "...wwwwwwwww....",
+      "..ww......ww....",
+      "..ww......ww....",
+      "...wwwwwwwww.w..",
+      "....wwwww.wwww..",
+      "................",
+      "..oo........oo..",
+      "...ooooooooooo..",
+      "......ooooo.....",
+    ],
+  },
   "Moonshot AI": {
     tile: "#000000", pal: { w: "#FFFFFF", b: "#1783FF" },
     px: [
@@ -445,6 +466,9 @@ export const LOGOS = {
     ],
   },
 };
+
+// Published runs use both names for the same company.
+LOGOS["Zhipu (Z.ai)"] = LOGOS.Zhipu;
 
 // Pre-rendered data URLs (one per size) for DOM <img>/background use.
 const cache = new Map();
