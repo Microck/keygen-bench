@@ -15,7 +15,7 @@ this repository has the runner, the pinned container build, the evaluator, the r
 - every model runs the same prompt (prompt v2) at the highest reasoning tier its route accepts, with the same frozen limits: 120 minutes per attempt, 120 seconds per command, no step limit.
 - each model gets three independent attempts. the leaderboard ranks the best of the three; failures stay visible next to it.
 - an attempt that fails for infrastructure reasons (provider outage, quota, network) can be rerun. a rerun never replaces an attempt that produced a score, and the replaced attempt stays listed.
-- costs are estimates: recorded tokens times the provider's published API price. models that are free on their maker's API show $0.
+- costs are estimates: recorded tokens times the maker's standard API list price, even when a run used a free promotion. they are not account charges.
 
 ## scoring
 

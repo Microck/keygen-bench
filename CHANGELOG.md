@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Muse Ember 1.1 benchmark results and recorded API list-price usage.
+
 - Keep the newest released models first in the model picker and check release metadata in CI.
 
 - Show company logos for Amazon and Zhipu (Z.ai) results.
