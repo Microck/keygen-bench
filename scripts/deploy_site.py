@@ -4,11 +4,11 @@
 Build the publication first with web/classic/build_from_runs.py. Then run:
   python scripts/deploy_site.py --publication PUB --out DEPLOY --dry-run
 
-DEPLOY must not exist. It contains static/, r1/, r2/, r3/, media-map.json and
+DEPLOY must not exist. It contains static/, r1/, r2/, r3/, r4/, media-map.json and
 report.json. Dry runs read public repository metadata but never push. For
-an entirely offline run, pass local --site-repo, --media-repo, --media2-repo
-and --media3-repo.
-Real deployments use KEYGEN_{SITE,MEDIA,MEDIA2,MEDIA3}_DEPLOY_KEY_FILE and
+an entirely offline run, pass local --site-repo, --media-repo, --media2-repo,
+--media3-repo and --media4-repo.
+Real deployments use KEYGEN_{SITE,MEDIA,MEDIA2,MEDIA3,MEDIA4}_DEPLOY_KEY_FILE and
 KEYGEN_KNOWN_HOSTS_FILE. Each changed repository receives one orphan commit,
 with a force-with-lease push to protect against an intervening remote edit.
 The deployed site's .keygen-media-map.json carries assignments across builds;
@@ -27,10 +27,11 @@ import sys
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOS = ("keygen-bench-site", "keygen-bench-media", "keygen-bench-media-2", "keygen-bench-media-3")
+REPOS = ("keygen-bench-site", "keygen-bench-media", "keygen-bench-media-2", "keygen-bench-media-3", "keygen-bench-media-4")
 BASES = ("https://microck.github.io/keygen-bench-media/media/",
          "https://microck.github.io/keygen-bench-media-2/media/",
-         "https://microck.github.io/keygen-bench-media-3/media/")
+         "https://microck.github.io/keygen-bench-media-3/media/",
+         "https://microck.github.io/keygen-bench-media-4/media/")
 MAP_FILE = ".keygen-media-map.json"
 LIMIT = 900_000_000
 
@@ -109,7 +110,7 @@ def link_file(source: Path, target: Path) -> None:
 
 
 def push_environment(slot: int) -> dict:
-    name = ("SITE", "MEDIA", "MEDIA2", "MEDIA3")[slot]
+    name = ("SITE", "MEDIA", "MEDIA2", "MEDIA3", "MEDIA4")[slot]
     key = Path(os.environ[f"KEYGEN_{name}_DEPLOY_KEY_FILE"]).resolve()
     hosts = Path(os.environ["KEYGEN_KNOWN_HOSTS_FILE"]).resolve()
     if not key.is_file() or not hosts.is_file():
@@ -207,13 +208,13 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--site-url", default="https://keygen.micr.dev")
     parser.add_argument("--seed-map", type=Path, default=ROOT / "scripts/site-media-map.json")
-    for flag, repo in zip(("site", "media", "media2", "media3"), REPOS):
+    for flag, repo in zip(("site", "media", "media2", "media3", "media4"), REPOS):
         parser.add_argument(f"--{flag}-repo", default=f"https://github.com/Microck/{repo}.git")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:
         report = deploy(args.publication.resolve(), args.out.resolve(),
-                        (args.site_repo, args.media_repo, args.media2_repo, args.media3_repo),
+                        (args.site_repo, args.media_repo, args.media2_repo, args.media3_repo, args.media4_repo),
                         args.seed_map.resolve(), args.site_url, args.dry_run)
     except (ValueError, KeyError, subprocess.CalledProcessError) as exc:
         if isinstance(exc, subprocess.CalledProcessError):
