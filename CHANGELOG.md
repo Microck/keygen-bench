@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a fourth media repository to keep existing track URLs available as the archive grows.
+
 - Add GPT-6.3 Astra benchmark results and recorded API list-price usage.
 
 - Add Muse Ember 1.1 benchmark results and recorded API list-price usage.
