@@ -172,6 +172,8 @@ GLM-5.4 uses the official API list rates published on 2026-12-02 to estimate rec
 
 The Inkling 2 Small and Muse Spark Open additions include their three attempts and readiness pilots. Inkling receipts omit some cache-read splits, so recorded costs use conservative bounds rather than assuming zero cached tokens.
 
+The GPT-6.3 Astra addition uses `data/site/gpt-6.3-astra-spend-usage.json` for three attempts, one readiness pilot, two successful availability probes and one GPT-6.2 Astra login-control probe. The probes have unknown usage. The API list estimate is not an OAuth subscription charge.
+
 The Vibe addition uses `data/site/vibe-spend-usage.json` for the 19 physical attempts, eight readiness pilots and three queue probes. Missing response usage and cache splits stay unknown or bounded, not free. These are hosted list estimates, not subscription charges.
 
 Pricing uses the canonical builder's cache-write and context-tier rules. Complete
