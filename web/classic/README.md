@@ -339,13 +339,11 @@ from Rankings.
 
 To order the picker by model release, put reviewed public release metadata in
 `dist/model-metadata.json`. It is an object keyed by the exact public `model_key`;
-each entry contains `release_date` as `YYYY-MM-DD` and `source_url` pointing to
-the maker's release announcement. Models sort newest first within their company.
-Unknown dates sort last, with model-name ties deterministic. Campaign and
-attempt timestamps are not model release dates.
-The web test suite checks that repository metadata has a valid, sourced release
-date for every model, so missing dates cannot silently put a new model last. If
-the date cannot be verified, resolve the evidence rather than inventing one.
+each entry contains a sourced `release_date` in `YYYY-MM-DD` format, or an
+explicit null date with a `release_date_note` when no date is verified. Models
+sort newest first within their company. Unknown dates sort last, with model-name
+ties deterministic. Campaign and attempt timestamps are not release dates.
+The web test suite checks both the metadata and the picker order.
 
 The Rankings `Cons.` column sorts by best score minus worst score across at
 least two scored attempts. Its first activation puts the smallest spread first;
