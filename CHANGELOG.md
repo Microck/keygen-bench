@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add Mistral 5 Flash and Nano benchmark results; prices and release dates remain unknown.
+- Add Mistral 5 Flash and Nano benchmark results, with recorded usage priced at Mistral API rates; release dates remain unknown.
 
 - Add a fourth media repository to keep existing track URLs available as the archive grows.
 
