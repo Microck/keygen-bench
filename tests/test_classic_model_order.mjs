@@ -44,7 +44,7 @@ test("picker puts unknown release dates last in deterministic name order", () =>
     model.best = run;
     return run;
   });
-  const data = { makers: [{ name: "Mistral", runs }], bySlug: {} };
-  assert.deepEqual(modelItems(data, "Mistral", null).map((item) => item.value),
+  const data = { makers: [{ name: "Mistral AI", runs }], bySlug: {} };
+  assert.deepEqual(modelItems(data, "Mistral AI", null).map((item) => item.value),
     ["newer", "older", "unknown-a", "unknown-b"]);
 });
