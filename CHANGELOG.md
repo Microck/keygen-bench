@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Mistral 5 Flash and Nano benchmark results; prices and release dates remain unknown.
+
 - Add a fourth media repository to keep existing track URLs available as the archive grows.
 
 - Add GPT-6.3 Astra benchmark results and recorded API list-price usage.
