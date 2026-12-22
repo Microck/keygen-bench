@@ -71,6 +71,18 @@ class SpendSnapshotTest(unittest.TestCase):
         self.assertEqual(addition["unknown_usage_runs"], 1)
         self.assertEqual(row["partial_bounded_runs"], 1)
 
+    def test_claude_56_recorded_usage_matches_published_rows(self):
+        site = ROOT / "data/site"
+        addition = build_spend([site / "claude56-spend-usage.json"], site / "prices.json")
+        snapshot = json.loads((site / "spend.json").read_text())
+        rows = {row["name"]: row for row in snapshot["models"]}
+        self.assertEqual(addition["runs"], 8)
+        self.assertEqual(addition["unknown_usage_runs"], 0)
+        for row in addition["models"]:
+            self.assertEqual(row, rows[row["name"]])
+        self.assertEqual((addition["recorded_usage_cost_range_usd"]["min"],
+                          addition["recorded_usage_cost_range_usd"]["max"]), (59.239, 66.7829))
+
 
 if __name__ == "__main__":
     unittest.main()
