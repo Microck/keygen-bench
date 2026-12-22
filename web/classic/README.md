@@ -174,6 +174,8 @@ The Inkling 2 Small and Muse Spark Open additions include their three attempts a
 
 The GPT-6.3 Astra addition uses `data/site/gpt-6.3-astra-spend-usage.json` for three attempts, one readiness pilot, two successful availability probes and one GPT-6.2 Astra login-control probe. The probes have unknown usage. The API list estimate is not an OAuth subscription charge.
 
+The Claude Opus 5.6 and Sonnet 5.6 addition uses `data/site/claude56-spend-usage.json` for three attempts and one readiness pilot per model. Cache-write TTL is unavailable in the receipts, so the builder retains conservative bounds. Subscription usage is not an API bill. The provider appends a timing sentence to these models' system prompts; that is a provider difference, not a prompt change, and `provider_received_settings_verified` stays false as for the earlier Claude runs.
+
 The Vibe addition uses `data/site/vibe-spend-usage.json` for the 19 physical attempts, eight readiness pilots and three queue probes. Missing response usage and cache splits stay unknown or bounded, not free. These are hosted list estimates, not subscription charges.
 
 Pricing uses the canonical builder's cache-write and context-tier rules. Complete
