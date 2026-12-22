@@ -2,6 +2,7 @@
 // which a run was archived. They are not model release dates or verified first
 // website addition dates. Unknown models remain in the undated group.
 export const MODEL_HISTORY = [
+  { date: "2026-12-22", kind: "repository", commits: ["a45f4cf8"], keys: ["claude-opus-5-6", "claude-sonnet-5-6"], note: "Run archives added; publication date may differ" },
   { date: "2026-12-17", kind: "repository", commits: ["7f0414972967"], keys: ["mistral-5-0-flash", "mistral-5-0-nano"], note: "Run archives added; publication date may differ" },
   { date: "2026-12-12", kind: "repository", commits: ["5cc138cb89d4"], keys: ["gpt-6.3-astra"], note: "Run archive added; publication date may differ" },
   { date: "2026-12-08", kind: "repository", commits: ["2ecb535e7922"], keys: ["muse-ember-1.1"], note: "Run archive added; publication date may differ" },
