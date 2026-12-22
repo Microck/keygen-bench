@@ -20,6 +20,24 @@
 - Keep publication outputs in new dedicated directories. Serve only the assembled public site, with loopback binding for previews. Deployment, repository visibility changes and history rewriting require explicit authorization.
 - Preserve public author attribution and third-party licenses. A clean source-tree scan does not establish that Git history, old PRs or arbitrary model text are safe to publish.
 
+## Checkouts and disk space
+
+`runs/` is the whole committed archive, several GB in every full checkout, worktree or clone. Leave it out of task checkouts. From an existing checkout, set `MODEL` to the `runs/` directory you are adding or changing and make a sparse worktree:
+
+```sh
+git fetch origin main
+git worktree add --no-track --no-checkout -b "results/$MODEL" "../keygen-$MODEL" origin/main
+cd "../keygen-$MODEL"
+git sparse-checkout set --no-cone '/*' '!/runs/*' '/runs/index.json' "/runs/$MODEL/"
+git checkout
+```
+
+For code or documentation work, omit the last pattern. If no checkout exists yet, clone with `--filter=blob:none --no-checkout` first.
+
+- Do not copy or hard-link the archive to assemble a full build input. Check the changed model locally with `build_from_runs.py --model "$MODEL"`. For a full-site build, use the dry run of the [deploy workflow](.github/workflows/deploy-site.yml) when authorized; it builds every ranked run and never pushes the site from a branch other than `main`.
+- When a full local build is unavoidable, use one checkout and one output directory, and replace the old output instead of adding `-v2` or dated copies.
+- Once the pull request merges, delete the build outputs you created and run `git worktree remove` without `--force`, so Git refuses if work is uncommitted. Keep the private campaign directory: it can hold evidence that is not in `runs/`.
+
 ## Verify and finish
 
 1. Run the relevant offline tests from the root README in the pinned environment. Update behavioral regression coverage when a contract changes.
