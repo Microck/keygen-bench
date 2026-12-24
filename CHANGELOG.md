@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Scroll Tracker channels sideways by touch, trackpad, mouse or keyboard, with fixed row numbers, replacing the channel arrow buttons.
+
 - Document sparse worktrees and cleanup so result work no longer copies the full run archive.
 
 - Add Claude Opus 5.6 and Sonnet 5.6 benchmark results, with recorded subscription OAuth usage bounded at Anthropic API list prices.

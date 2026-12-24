@@ -315,8 +315,13 @@ selection buttons; Enter or Space selects a result without starting playback.
 
 Below 600 CSS pixels, Tracker, Rankings and Support stack their panels and
 scroll vertically. Rankings keeps a minimum-width Model column and horizontal
-table scrolling. Tracker download and channel controls remain above its sidebar.
+table scrolling. Tracker download and playback controls remain above its sidebar.
 Support donation controls wrap and spend rows keep names and amounts separate.
+
+When a tune has more channels than fit, the pattern editor scrolls sideways:
+swipe, use a trackpad, Shift+wheel or drag with a mouse, or focus it and use the
+Left and Right keys. The row numbers stay fixed at both edges. Changing tunes
+returns to channel 1.
 
 The playback slider supports Home, End and all four arrow keys. Arrows seek
 five seconds, clamped to the track bounds; paused seeking stays paused.

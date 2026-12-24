@@ -3,7 +3,7 @@
 // (viewport / k) and zoomed by an integer k, so text, buttons and logos render at FT2's size x k.
 // Every page fills the viewport; only inner wells scroll.
 import { FB, PAL } from "./core/fb.js";
-import { drawPatternFit, drawScopes } from "./core/pattern.js";
+import { drawPattern, drawScopes, patternLayout, ROW_GUTTER } from "./core/pattern.js";
 import { Player } from "./core/player.js";
 import { loadXM, loadTrace, prefetchXM, mediaUrl, money, usd, tokens, mmss, rankingRows } from "./core/data.js";
 import { h, badge, dropdown, makerItems, modelItems, scoreColor } from "./core/ui.js";
@@ -70,6 +70,11 @@ const CSS = `
 .vb canvas.px { display: block; image-rendering: pixelated; }
 .vb .fill { position: relative; flex: 1; min-height: 0; min-width: 0; }
 .vb .fill > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vb .pattern-view { display: flex; overflow: hidden; }
+.vb .pattern-view > canvas { position: static; flex: none; width: auto; }
+.vb .channel-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+.vb .channel-scroll::-webkit-scrollbar { display: none; }
+.vb .channel-scroll:focus-visible { outline: 2px solid var(--forgrnd); outline-offset: -2px; }
 .vb table.lb { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .vb table.lb td.nm { overflow: hidden; }
 .vb table.lb .nmc { display: flex; gap: 4px; align-items: center; min-width: 0; }
@@ -78,7 +83,7 @@ const CSS = `
 .vb .model-select { appearance: none; width: 100%; height: 18px; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .vb .podium-choice { appearance: none; margin: 0; border: 0; color: inherit; font: inherit; text-align: left; }
 .vb .model-select:focus-visible, .vb .podium-choice:focus-visible, .vb .seek:focus-visible { outline: 2px solid var(--forgrnd); outline-offset: -2px; }
-.vb .picker-field, .vb .playback-actions, .vb .channel-nav { display: contents; }
+.vb .picker-field, .vb .playback-actions { display: contents; }
 .vb table.lb col.c-rank { width: 28px; } .vb table.lb col.c-score { width: 72px; } .vb table.lb col.c-cost { width: 104px; } .vb table.lb col.c-out { width: 50px; } .vb table.lb col.c-min { width: 34px; }
 .vb .rank-mode { display: flex; gap: 1px; flex: none; margin-left: auto; }
 .vb .rank-mode .btn { height: 16px; min-width: 34px; }
@@ -172,11 +177,9 @@ const CSS = `
   .vb .tracker-pickers .picker-field > .dd { flex: 0 1 auto; min-width: 0; }
   .vb .transport { flex-wrap: wrap; }
   .vb .playback-actions { display: flex; flex: 1 0 100%; gap: 3px; align-items: center; }
-  .vb .channel-nav { display: flex; flex: none; gap: 3px; align-items: center; }
   .vb .transport .seek { height: 24px !important; }
   .vb .transport .tbtn, .vb .transport .lcd { height: 24px; }
   .vb .tracker-pickers .btn { min-height: 24px; }
-  .vb .channel-nav .tbtn { width: 24px !important; }
   .vb .tracker-pickers .dd, .vb .tracker-pickers .dd-face, .vb .tracker-pickers .dd-arrow { height: 24px; }
   .vb .tracker-pickers .dd-pop { top: 24px; }
   .vb .tracker-pattern { height: max(240px, 40vh); }
@@ -288,11 +291,12 @@ export async function mount(root, ctx) {
     const seek = h("div", { class: "sunken seek", role: "slider", tabindex: "0", "aria-label": "Playback position", "aria-orientation": "horizontal", "aria-valuemin": "0", "aria-valuemax": "0", "aria-valuenow": "0", "aria-valuetext": "00:00 of 00:00", style: { flex: "1", minWidth: "40px", height: "14px", position: "relative", cursor: "pointer", touchAction: "none" } });
     const seekFill = h("i", { style: { position: "absolute", left: "1px", top: "1px", bottom: "0", width: "0", background: "var(--pattext)" } });
     seek.append(seekFill);
-    const chL = h("button", { class: "btn tbtn", style: { width: "18px" }, "aria-label": "Scroll channels left" }, "<");
-    const chR = h("button", { class: "btn tbtn", style: { width: "18px" }, "aria-label": "Scroll channels right" }, ">");
-    const chLbl = h("span", { class: "sunken lcd", style: { width: "72px" } });
     const scopeC = h("canvas", { class: "px", "aria-label": "Channel scopes" });
+    // The channels scroll natively between two fixed row-number strips.
     const patC = h("canvas", { class: "px", "aria-label": "Pattern editor" });
+    const rowsL = h("canvas", { class: "px", "aria-hidden": "true" }), rowsR = h("canvas", { class: "px", "aria-hidden": "true" });
+    const chanScroll = h("div", { class: "channel-scroll", role: "region", "aria-label": "Tracker channels" }, patC);
+    const patView = h("div", { class: "fill pattern-view" }, rowsL, chanScroll, rowsR);
     const orderList = h("div", { class: "sunken ft2-scroll", style: { position: "relative", flex: "1", minHeight: "0", overflowY: "auto", padding: "1px" } });
     const insList = h("div", { class: "sunken ft2-scroll", style: { flex: "1", minHeight: "0", overflowY: "auto", padding: "1px" } });
     insList.addEventListener("click", (e) => {
@@ -314,13 +318,13 @@ export async function mount(root, ctx) {
     const nodes = [
       h("section", { class: "panel raised", style: { gridColumn: "1" } }, pickHost),
       h("section", { class: "panel raised", style: { gridColumn: "1" } },
-        h("div", { class: "row transport" }, h("div", { class: "playback-actions" }, playBtn, stopBtn, loopBtn, time, pos), seek, h("div", { class: "channel-nav" }, chL, chLbl, chR)),
+        h("div", { class: "row transport" }, h("div", { class: "playback-actions" }, playBtn, stopBtn, loopBtn, time, pos), seek),
         h("div", { class: "row", style: { alignItems: "stretch", gap: "3px" } }, h("div", { class: "fill", style: { height: "64px" } }, scopeC), infoHost)),
-      h("section", { class: "panel raised tracker-pattern", style: { gridColumn: "1", padding: "0" } }, h("div", { class: "fill" }, patC)),
+      h("section", { class: "panel raised tracker-pattern", style: { gridColumn: "1", padding: "0" } }, patView),
       side,
     ];
-    const v = { nodes, playBtn, stopBtn, loopBtn, time, pos, seek, seekFill, chL, chR, chLbl, scopeC, patC, orderList, insList, pickHost, infoHost, cardHost,
-      first: 0, shown: 0, patFB: null, scopeFB: null, lastOrder: -1, lastLbl: "", lastTime: "", lastPos: "", run: null, song: null, player: null, loadToken: 0, loop: false, resume: false, loading: false };
+    const v = { nodes, playBtn, stopBtn, loopBtn, time, pos, seek, seekFill, scopeC, patC, rowsL, rowsR, chanScroll, orderList, insList, pickHost, infoHost, cardHost,
+      patFB: null, scopeFB: null, lastOrder: -1, lastTime: "", lastPos: "", run: null, song: null, player: null, loadToken: 0, loop: false, resume: false, loading: false };
     // While a run loads there is no player yet; Play then toggles whether the new tune starts when ready.
     playBtn.onclick = () => { if (v.player) v.player.toggle(); else { v.resume = !v.resume; drawViewer(); } };
     stopBtn.onclick = () => { v.seeking = false; v.seekT = null; v.resume = false; v.player?.stop(); drawViewer(); };
@@ -331,8 +335,15 @@ export async function mount(root, ctx) {
       syncLoop();
       v.player.setLoop(v.loop);
     };
-    chL.onclick = () => { v.first = Math.max(0, v.first - 1); };
-    chR.onclick = () => { v.first = Math.min((v.song?.channels ?? 1) - v.shown, v.first + 1); };
+    // Touch and trackpad scroll natively; a mouse can drag the channels.
+    let drag = null;
+    chanScroll.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      drag = { x: e.clientX, left: chanScroll.scrollLeft };
+      chanScroll.setPointerCapture(e.pointerId);
+    });
+    chanScroll.addEventListener("pointermove", (e) => { if (drag) chanScroll.scrollLeft = drag.left - (e.clientX - drag.x) / k; });
+    chanScroll.addEventListener("lostpointercapture", () => { drag = null; });
     // Pointer and keyboard seeking share the same media path without starting playback.
     const seekDuration = () => {
       const duration = v.player?.state().duration ?? v.run?.audio.duration ?? 0;
@@ -365,10 +376,10 @@ export async function mount(root, ctx) {
       e.preventDefault(); e.stopPropagation();
       seekToTime(target);
     });
-    patC.addEventListener("wheel", (e) => {
-      const song = v.song; if (!song) return; e.preventDefault();
-      const d = Math.sign(e.deltaX || (e.shiftKey ? e.deltaY : 0));
-      if (d) v.first = Math.max(0, Math.min(song.channels - v.shown, v.first + d));
+    patView.addEventListener("wheel", (e) => {
+      const song = v.song; if (!song || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // sideways: native scroll
+      e.preventDefault();
+      if (e.shiftKey) chanScroll.scrollLeft += e.deltaY;
       else if (e.deltaY) v.player?.seekOrder(Math.max(0, Math.min(song.songLength - 1, v.player.state().order + Math.sign(e.deltaY))));
     }, { passive: false });
     return v;
@@ -418,22 +429,28 @@ export async function mount(root, ctx) {
     const scopes = player ?? (v.run?.media.xm && (v.loading || song) ? { song: { channels: song?.channels ?? (v.run.module.channels || 8) }, scope: () => null } : null);
     if (scopes) drawScopes(v.scopeFB, scopes, st, 0, 0, v.scopeFB.w, v.scopeFB.h); else v.scopeFB.frame(0, 0, v.scopeFB.w - 1, v.scopeFB.h - 1, 1);
     v.scopeFB.flush();
-    v.patFB = sized(v.patFB, v.patC);
     // While the module downloads, draw the empty pattern editor at the run's channel count (from
     // data.json), so the view is already the tracker and the notes simply appear.
     const shape = song ?? (v.loading && v.run?.media.xm ? { channels: v.run.module.channels || 8, patterns: [], orders: [0] } : null);
-    if (shape) {
-      const out = drawPatternFit(v.patFB, shape, song ? st.pattern : 0, song ? st.row : 0, v.patFB.w, v.patFB.h, { firstChannel: v.first });
-      v.first = out.first; v.shown = out.chans;
-      setText(v.chLbl, "lastLbl", out.chans >= shape.channels ? `${shape.channels}ch` : `${out.first + 1}-${out.first + out.chans}/${shape.channels}`);
-      v.chL.disabled = !song || out.first <= 0; v.chR.disabled = !song || out.first + out.chans >= shape.channels;
-    } else if (v.run) {
+    const viewW = Math.max(120, v.chanScroll.parentElement.clientWidth), viewH = Math.max(20, v.chanScroll.parentElement.clientHeight);
+    const layout = shape && patternLayout(shape.channels, viewW), patW = layout?.width ?? viewW;
+    if (v.patFB?.w !== patW || v.patFB.h !== viewH) v.patFB = new FB(document.createElement("canvas"), patW, viewH);
+    v.chanScroll.tabIndex = patW > viewW ? 0 : -1;
+    if (shape) drawPattern(v.patFB, shape, song ? st.pattern : 0, song ? st.row : 0, layout, viewH);
+    else if (v.run) {
       v.patFB.fill(0, 0, v.patFB.w, v.patFB.h, PAL.desktop);
       v.patFB.frame(0, 0, v.patFB.w - 1, v.patFB.h - 1, 1);
       v.patFB.text(20, v.patFB.h >> 1, !v.run.media.xm ? "No module: this run failed to produce one." : "The module could not be loaded.", PAL.forgrnd);
-      setText(v.chLbl, "lastLbl", "--"); v.chL.disabled = v.chR.disabled = true;
     }
     v.patFB.flush();
+    // One drawing, split into the scrolling channels and the two fixed row-number strips.
+    const slice = (c, x, w) => {
+      if (c.width !== w || c.height !== viewH) { c.width = w; c.height = viewH; }
+      c.getContext("2d").drawImage(v.patFB.canvas, -x, 0);
+    };
+    slice(v.rowsL, 0, ROW_GUTTER);
+    slice(v.patC, ROW_GUTTER, patW - 2 * ROW_GUTTER);
+    slice(v.rowsR, patW - ROW_GUTTER, ROW_GUTTER);
   }
   function viewerChrome(r) {
     const m = r.module;
@@ -465,7 +482,7 @@ export async function mount(root, ctx) {
     const tok = ++V.loadToken;
     V.resume ||= !!V.player?.playing;
     V.player?.destroy();
-    V.player = null; V.song = null; V.run = r; V.loading = true; V.first = 0; V.lastOrder = -1;
+    V.player = null; V.song = null; V.run = r; V.loading = true; V.chanScroll.scrollLeft = 0; V.lastOrder = -1;
     V.seeking = false; V.seekT = null;
     viewerChrome(r);
     syncLoop();
