@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Scroll Tracker channels sideways by touch, trackpad, mouse or keyboard, with fixed row numbers, replacing the channel arrow buttons.
+- Scroll Tracker channels sideways by touch, trackpad, mouse or keyboard, with fixed row numbers. The channel arrow buttons and range remain on wider screens and are hidden on phones.
 
 - Document sparse worktrees and cleanup so result work no longer copies the full run archive.
 

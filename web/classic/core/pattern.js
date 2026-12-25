@@ -95,6 +95,12 @@ export function patternLayout(channels, w) {
   };
 }
 
+// The whole channels in view at a scroll offset, as a zero-based first and an exclusive end. Offsets are fractional when
+// the page is zoomed, so a channel cut by less than a pixel still counts.
+export function visibleChannels(channels, step, left, viewWidth) {
+  return { first: Math.max(0, Math.ceil((left - 1) / step)), end: Math.min(channels, Math.floor((left + viewWidth + 1) / step)) };
+}
+
 // FT2 pattern-editor drawing rules (ft2_pattern_draw.c) at a patternLayout() width and any height: more rows when taller.
 // Row geometry mirrors pattCoordTable: 8px rows, a 9px DESKTOP current-row bar, wells above/below it.
 export function drawPattern(fb, song, pattern, curRow, layout, h) {

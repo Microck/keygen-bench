@@ -3,7 +3,7 @@
 // (viewport / k) and zoomed by an integer k, so text, buttons and logos render at FT2's size x k.
 // Every page fills the viewport; only inner wells scroll.
 import { FB, PAL } from "./core/fb.js";
-import { drawPattern, drawScopes, patternLayout, ROW_GUTTER } from "./core/pattern.js";
+import { drawPattern, drawScopes, patternLayout, visibleChannels, ROW_GUTTER } from "./core/pattern.js";
 import { Player } from "./core/player.js";
 import { loadXM, loadTrace, prefetchXM, mediaUrl, money, usd, tokens, mmss, rankingRows } from "./core/data.js";
 import { h, badge, dropdown, makerItems, modelItems, scoreColor } from "./core/ui.js";
@@ -83,7 +83,7 @@ const CSS = `
 .vb .model-select { appearance: none; width: 100%; height: 18px; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .vb .podium-choice { appearance: none; margin: 0; border: 0; color: inherit; font: inherit; text-align: left; }
 .vb .model-select:focus-visible, .vb .podium-choice:focus-visible, .vb .seek:focus-visible { outline: 2px solid var(--forgrnd); outline-offset: -2px; }
-.vb .picker-field, .vb .playback-actions { display: contents; }
+.vb .picker-field, .vb .playback-actions, .vb .channel-nav { display: contents; }
 .vb table.lb col.c-rank { width: 28px; } .vb table.lb col.c-score { width: 72px; } .vb table.lb col.c-cost { width: 104px; } .vb table.lb col.c-out { width: 50px; } .vb table.lb col.c-min { width: 34px; }
 .vb .rank-mode { display: flex; gap: 1px; flex: none; margin-left: auto; }
 .vb .rank-mode .btn { height: 16px; min-width: 34px; }
@@ -177,6 +177,7 @@ const CSS = `
   .vb .tracker-pickers .picker-field > .dd { flex: 0 1 auto; min-width: 0; }
   .vb .transport { flex-wrap: wrap; }
   .vb .playback-actions { display: flex; flex: 1 0 100%; gap: 3px; align-items: center; }
+  .vb .channel-nav { display: none; } /* phones swipe; the seek bar gets the space */
   .vb .transport .seek { height: 24px !important; }
   .vb .transport .tbtn, .vb .transport .lcd { height: 24px; }
   .vb .tracker-pickers .btn { min-height: 24px; }
@@ -291,6 +292,9 @@ export async function mount(root, ctx) {
     const seek = h("div", { class: "sunken seek", role: "slider", tabindex: "0", "aria-label": "Playback position", "aria-orientation": "horizontal", "aria-valuemin": "0", "aria-valuemax": "0", "aria-valuenow": "0", "aria-valuetext": "00:00 of 00:00", style: { flex: "1", minWidth: "40px", height: "14px", position: "relative", cursor: "pointer", touchAction: "none" } });
     const seekFill = h("i", { style: { position: "absolute", left: "1px", top: "1px", bottom: "0", width: "0", background: "var(--pattext)" } });
     seek.append(seekFill);
+    const chL = h("button", { class: "btn tbtn", style: { width: "18px" }, "aria-label": "Scroll channels left" }, "<");
+    const chR = h("button", { class: "btn tbtn", style: { width: "18px" }, "aria-label": "Scroll channels right" }, ">");
+    const chLbl = h("span", { class: "sunken lcd", style: { width: "72px" } });
     const scopeC = h("canvas", { class: "px", "aria-label": "Channel scopes" });
     // The channels scroll natively between two fixed row-number strips.
     const patC = h("canvas", { class: "px", "aria-label": "Pattern editor" });
@@ -318,13 +322,13 @@ export async function mount(root, ctx) {
     const nodes = [
       h("section", { class: "panel raised", style: { gridColumn: "1" } }, pickHost),
       h("section", { class: "panel raised", style: { gridColumn: "1" } },
-        h("div", { class: "row transport" }, h("div", { class: "playback-actions" }, playBtn, stopBtn, loopBtn, time, pos), seek),
+        h("div", { class: "row transport" }, h("div", { class: "playback-actions" }, playBtn, stopBtn, loopBtn, time, pos), seek, h("div", { class: "channel-nav" }, chL, chLbl, chR)),
         h("div", { class: "row", style: { alignItems: "stretch", gap: "3px" } }, h("div", { class: "fill", style: { height: "64px" } }, scopeC), infoHost)),
       h("section", { class: "panel raised tracker-pattern", style: { gridColumn: "1", padding: "0" } }, patView),
       side,
     ];
-    const v = { nodes, playBtn, stopBtn, loopBtn, time, pos, seek, seekFill, scopeC, patC, rowsL, rowsR, chanScroll, orderList, insList, pickHost, infoHost, cardHost,
-      patFB: null, scopeFB: null, lastOrder: -1, lastTime: "", lastPos: "", run: null, song: null, player: null, loadToken: 0, loop: false, resume: false, loading: false };
+    const v = { nodes, playBtn, stopBtn, loopBtn, time, pos, seek, seekFill, chL, chR, chLbl, scopeC, patC, rowsL, rowsR, chanScroll, orderList, insList, pickHost, infoHost, cardHost,
+      chanStep: 1, patFB: null, scopeFB: null, lastOrder: -1, lastLbl: "", lastTime: "", lastPos: "", run: null, song: null, player: null, loadToken: 0, loop: false, resume: false, loading: false };
     // While a run loads there is no player yet; Play then toggles whether the new tune starts when ready.
     playBtn.onclick = () => { if (v.player) v.player.toggle(); else { v.resume = !v.resume; drawViewer(); } };
     stopBtn.onclick = () => { v.seeking = false; v.seekT = null; v.resume = false; v.player?.stop(); drawViewer(); };
@@ -335,6 +339,9 @@ export async function mount(root, ctx) {
       syncLoop();
       v.player.setLoop(v.loop);
     };
+    // The buttons move to the next channel edge, also from a position a drag left partway through a channel.
+    chL.onclick = () => { chanScroll.scrollLeft = (Math.ceil((chanScroll.scrollLeft - 1) / v.chanStep) - 1) * v.chanStep; };
+    chR.onclick = () => { chanScroll.scrollLeft = (Math.floor((chanScroll.scrollLeft + 1) / v.chanStep) + 1) * v.chanStep; };
     // Touch and trackpad scroll natively; a mouse can drag the channels.
     let drag = null;
     chanScroll.addEventListener("pointerdown", (e) => {
@@ -451,6 +458,16 @@ export async function mount(root, ctx) {
     slice(v.rowsL, 0, ROW_GUTTER);
     slice(v.patC, ROW_GUTTER, patW - 2 * ROW_GUTTER);
     slice(v.rowsR, patW - ROW_GUTTER, ROW_GUTTER);
+    // Read the scroll position after sizing the canvas, which can clamp it.
+    if (shape) {
+      v.chanStep = layout.step;
+      const { scrollLeft: left, clientWidth } = v.chanScroll, { first, end } = visibleChannels(shape.channels, layout.step, left, clientWidth);
+      setText(v.chLbl, "lastLbl", patW > viewW ? `${first + 1}-${end}/${shape.channels}` : `${shape.channels}ch`);
+      v.chL.disabled = !song || left <= 1;
+      v.chR.disabled = !song || left + clientWidth >= v.chanScroll.scrollWidth - 1;
+    } else if (v.run) {
+      setText(v.chLbl, "lastLbl", "--"); v.chL.disabled = v.chR.disabled = true;
+    }
   }
   function viewerChrome(r) {
     const m = r.module;
