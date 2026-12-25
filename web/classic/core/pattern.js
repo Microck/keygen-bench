@@ -69,29 +69,43 @@ function cellData(fb, x, y, c, chans, color) {
   fb.glyph(effX + cw * 2, y, g(par & 15), color);
 }
 
-// FT2 pattern-editor drawing rules (ft2_pattern_draw.c), sized to fill an arbitrary w x h canvas: more rows when taller, and every
-// channel the width allows, at the widest FT2 cell layout (big/medium/small) that fits all of them.
-// Row geometry mirrors pattCoordTable: 8px rows, a 9px DESKTOP current-row bar, wells above/below it.
-export function drawPatternFit(fb, song, pattern, curRow, w, h, opts = {}) {
-  const rowNumW = 25; // left well; right well is 26
-  const inner = w - 2 - rowNumW - 1 - 26 - 2 - 1;
+export const ROW_GUTTER = 28; // row-number strip at each edge of the pattern editor (frame + well)
+
+// Channel layout for a view `w` pixels wide: the widest FT2 cell layout (big/medium/small) that fits every channel, or
+// the one that shows the most. `width` is the whole pattern: `w` when all channels fit, wider when it has to scroll.
+export function patternLayout(channels, w) {
+  const inner = w - 2 * ROW_GUTTER - 1;
   // FT2 chanWidths by numChannelsShown: <=4 big (141), <=6 medium (93), <=8 small (69), 10-12 no vol column (45)
   const layouts = [{ max: 4, cw: 141, lc: 4 }, { max: 6, cw: 93, lc: 6 }, { max: 8, cw: 69, lc: 8 }, { max: 99, cw: 45, lc: 12 }];
-  const need = song.channels + (song.channels & 1);
+  const need = channels + (channels & 1);
   let L = null, chans = need;
   for (const l of layouts) if (need <= l.max && need * (l.cw + 3) <= inner) { L = l; break; }
   if (!L) { // does not all fit: widest layout that shows the most channels, scrolled
     L = layouts.reduce((best, l) => { const n = Math.min(need, Math.floor(inner / (l.cw + 3))); return n > best.n || (n === best.n && l.cw > best.l.cw) ? { l, n } : best; }, { l: layouts[3], n: 0 }).l;
     chans = Math.max(1, Math.min(need, Math.floor(inner / (L.cw + 3))));
   }
-  const layoutChans = L.lc; // selects font/offsets like numChannelsShown
   // FT2's fixed chanWidths leave dead space on wide canvases: spread the leftover over the channel wells
   // (content keeps FT2's offsets inside each cell; only the well gets wider). Right well hugs the edge.
-  const rightX = w - 28;
-  const avail = rightX - 1 - 28;
-  const chanWidth = Math.max(L.cw, Math.floor(avail / chans) - 3), step = chanWidth + 3;
-  const pad = Math.floor((chanWidth - L.cw) / 2); // centre FT2's cell layout in the wider well
-  const first = Math.max(0, Math.min(opts.firstChannel ?? 0, song.channels - chans));
+  const chanWidth = Math.max(L.cw, Math.floor(inner / chans) - 3), step = chanWidth + 3;
+  return {
+    chans: need, step, chanWidth,
+    layoutChans: L.lc, // selects font/offsets like numChannelsShown
+    pad: Math.floor((chanWidth - L.cw) / 2), // centre FT2's cell layout in the wider well
+    width: chans < need ? need * step + 2 * ROW_GUTTER + 1 : w,
+  };
+}
+
+// The whole channels in view at a scroll offset, as a zero-based first and an exclusive end. Offsets are fractional when
+// the page is zoomed, so a channel cut by less than a pixel still counts.
+export function visibleChannels(channels, step, left, viewWidth) {
+  return { first: Math.max(0, Math.ceil((left - 1) / step)), end: Math.min(channels, Math.floor((left + viewWidth + 1) / step)) };
+}
+
+// FT2 pattern-editor drawing rules (ft2_pattern_draw.c) at a patternLayout() width and any height: more rows when taller.
+// Row geometry mirrors pattCoordTable: 8px rows, a 9px DESKTOP current-row bar, wells above/below it.
+export function drawPattern(fb, song, pattern, curRow, layout, h) {
+  const { chans, step, chanWidth, layoutChans, pad, width: w } = layout;
+  const rowNumW = 25, rightX = w - ROW_GUTTER; // left well; right well is 26
   // vertical: top frame 1px, wells start at y=2, current bar in the middle
   const wellTop = 2, wellBot = h - 3;
   const nUpper = Math.max(1, Math.floor((wellBot - wellTop - 9) / 2 / 8) - 0);
@@ -112,18 +126,17 @@ export function drawPatternFit(fb, song, pattern, curRow, w, h, opts = {}) {
     for (const x of [8, rightX + 6]) { fb.glyph(x, y, font4(row >> 4), color); fb.glyph(x + 8, y, font4(row & 15), color); }
     const cc = sel ? PAL.forgrnd : PAL.pattext;
     let x = 29 + pad;
-    for (let j = 0; j < chans; j++, x += step) { const c = cellAt(song, pattern, row, first + j); if (c) cellData(fb, x, y, c, layoutChans, cc); }
+    for (let j = 0; j < chans; j++, x += step) { const c = cellAt(song, pattern, row, j); if (c) cellData(fb, x, y, c, layoutChans, cc); }
   };
   for (let k = 0; k < nUpper; k++) { const r = curRow - nUpper + k; if (r >= 0) drawRow(r, wellTop + 2 + k * 8, false); }
   drawRow(curRow, barY, true);
   for (let k = 0; k < nLower; k++) { const r = curRow + 1 + k; if (r < p.rows) drawRow(r, lowerY + 2 + k * 8, false); }
   let cx = 30;
   for (let j = 0; j < chans; j++, cx += step) {
-    const s = String(first + j + 1);
+    const s = String(j + 1);
     for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) fb.text(cx + ox, wellTop + 2 + oy, s, "#000000", fonts.f1);
     fb.text(cx, wellTop + 2, s, PAL.forgrnd, fonts.f1);
   }
-  return { chans, first, total: song.channels };
 }
 
 export function drawScopes(fb, player, st, x, y, w, h) {
