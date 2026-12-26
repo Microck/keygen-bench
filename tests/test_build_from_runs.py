@@ -408,6 +408,15 @@ class RunsBuilderTests(unittest.TestCase):
         self.assertNotIn("cost_range_usd", run)
         self.assertIn("unreconciled", run["provenance"]["usage_source"])
 
+    def test_fireworks_deepseek_catalog_prices_recorded_usage(self):
+        from build import estimate_cost, public_price
+        catalog = json.loads((ROOT / "data/site/prices.json").read_text())
+        entry = next(price for price in catalog["models"] if price["id"] == "deepseek-v4.1-flash-1214")
+        price = public_price(entry)
+        self.assertEqual(price["source_url"], "https://fireworks.ai/pricing")
+        usage = {"prompt_tokens": 15590329, "cached_tokens": 15349322, "completion_tokens": 181735}
+        self.assertEqual(estimate_cost(usage, price), 0.1912)
+
     def test_swe_2_1_catalog_prices_recorded_usage(self):
         from build import estimate_cost, public_price
         catalog = json.loads((ROOT / "data/site/prices.json").read_text())

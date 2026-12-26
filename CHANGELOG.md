@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add DeepSeek V4.1 Flash 1214 results and Fireworks usage, retaining the earlier quota failure.
+
 - Scroll Tracker channels sideways by touch, trackpad, mouse or keyboard, with fixed row numbers. The channel arrow buttons and range remain on wider screens and are hidden on phones.
 
 - Document sparse worktrees and cleanup so result work no longer copies the full run archive.
