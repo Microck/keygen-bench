@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add HY4 Flash and HY4.1 Flash INT4 benchmark results and recorded usage.
+
 - Add DeepSeek V4.1 Flash 1214 results and Fireworks usage, retaining the earlier quota failure.
 
 - Scroll Tracker channels sideways by touch, trackpad, mouse or keyboard, with fixed row numbers. The channel arrow buttons and range remain on wider screens and are hidden on phones.
